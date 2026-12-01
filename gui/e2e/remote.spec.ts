@@ -156,3 +156,59 @@ test("the simulator pane's Show Claude refuses a session on another computer: th
   await expect(page.locator('.toast')).toHaveText('The simulator runs on this Mac: show it to a session here');
   expect(png()).toBe(0);
 });
+
+test('Settings adds a computer once it answers, picks where new sessions start, and removes it, without a restart', async () => {
+  const dir = mkdtempSync('/tmp/bgr-');
+  const env = computers(dir, []);
+  writeFileSync(env.BINDER_CONFIG, JSON.stringify({ mine: true }));
+  const saved = () => JSON.parse(readFileSync(env.BINDER_CONFIG, 'utf8'));
+  run = await launch(SHOWCASE, env);
+  const { page, project } = run;
+  const picker = page.locator('.picker');
+  const row = (label: string) => picker.locator('.picker-item', { hasText: label });
+  const startRows = async () => {
+    await page.keyboard.press('Meta+n');
+    await page.locator('.picker-search').fill(project);
+    const labels = page.locator('.picker-item .label', { hasText: 'Start in' });
+    await expect(labels.first()).toBeVisible({ timeout: 20000 });
+    return labels;
+  };
+
+  await page.keyboard.press('Meta+Comma');
+  await row('Add a computer').click();
+  await expect(picker.locator('.picker-title')).toHaveText('Add a computer');
+
+  // One that does not answer says why and is not saved.
+  await page.locator('.picker-search').fill('offline');
+  await page.keyboard.press('Enter');
+  await expect(picker.locator('.picker-sub')).toHaveText('offline: ssh: connect to host offline port 22: Operation timed out', { timeout: 20000 });
+  expect(saved()).toEqual({ mine: true });
+
+  await page.locator('.picker-search').fill('mini');
+  await expect(picker.locator('.picker-item.picked .label')).toHaveText('Add: mini');
+  await page.keyboard.press('Enter');
+  await expect(row('Computer mini')).toBeVisible({ timeout: 30000 });
+  expect(saved()).toEqual({ mine: true, computers: ['mini'] });
+  await expect(row('New sessions start on').locator('.desc')).toHaveText('This Mac');
+
+  await row('New sessions start on').click();
+  await row('mini').click();
+  await expect(row('New sessions start on').locator('.desc')).toHaveText('mini');
+  expect(saved()).toEqual({ mine: true, computers: ['mini'], defaultComputer: 'mini' });
+  await page.screenshot({ path: shot('settings-computers') });
+  await page.keyboard.press('Escape');
+
+  // ⌘N offers it at once, first.
+  await expect(await startRows()).toHaveText([`Start in ${project} on mini`, `Start in ${project}`], { timeout: 20000 });
+  await page.keyboard.press('Escape');
+
+  // Removing the default one starts new sessions on this Mac again.
+  await page.keyboard.press('Meta+Comma');
+  await row('Computer mini').click();
+  await row('Remove').click();
+  await expect(row('Computer mini')).toHaveCount(0);
+  await expect(row('New sessions start on')).toHaveCount(0);
+  expect(saved()).toEqual({ mine: true });
+  await page.keyboard.press('Escape');
+  await expect(await startRows()).toHaveText([`Start in ${project}`]);
+});

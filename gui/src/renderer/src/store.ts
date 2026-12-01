@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { windowSession } from './lib/window';
 import type { PreviewState } from './lib/preview';
-import type { ControlReply, ControlRequest, OpenRequest, PaneInfo, SessionRow, SidebarConfig, SidebarScriptInput } from '@shared/api';
+import type { Computers, ControlReply, ControlRequest, OpenRequest, PaneInfo, SessionRow, SidebarConfig, SidebarScriptInput } from '@shared/api';
 import { applyPatch, type HostMessage, type SlashCommand, type WireQuestion, type WireState } from '@shared/wire';
 import { addHome, firstLine } from './lib/format';
 import { sessionFields, sessionStatus, sidebarTemplates, usesField, type SessionFacts } from './lib/sidebarText';
@@ -216,14 +216,33 @@ async function refreshComputer(computer: string): Promise<void> {
   try {
     const list = await window.binder.listSessions(computer || undefined);
     if (computer) addHome(list.home);
+    // Settings removed it while it listed.
+    if (computer && !state.computers.includes(computer)) return;
     listed.set(computer, list.sessions);
     listErrors.delete(computer);
   } catch (e) {
+    if (computer && !state.computers.includes(computer)) return;
     listed.delete(computer);
     listErrors.set(computer, errText(e));
   }
+  showSessions();
+}
+
+function showSessions(): void {
   const sessions = [...listed.values()].flat().sort((a, b) => Number(b.live) - Number(a.live) || b.lastUsedAt.localeCompare(a.lastUsedAt));
   setState({ sessions, sessionsError: [...listErrors.values()].join('\n') || null });
+}
+
+/** Settings changed config.json's computers: a new one's sessions list, a removed one's go. */
+export function setComputers(next: Computers): void {
+  const added = next.computers.filter((k) => !state.computers.includes(k));
+  for (const k of state.computers.filter((k) => !next.computers.includes(k))) {
+    listed.delete(k);
+    listErrors.delete(k);
+  }
+  setState(next);
+  showSessions();
+  for (const k of added) void refreshComputer(k);
 }
 
 /** Lists every computer's sessions; a slow one does not hold up the others. */

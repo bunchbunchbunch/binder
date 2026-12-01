@@ -115,7 +115,7 @@ export type SidePaneEvent = { t: 'title'; title: string } | { t: 'url'; url: str
 export type Settings = { path: string; permissionMode: string | null; stickyPrompt: boolean; artifacts: boolean; fastMode: boolean; alwaysAllow: boolean; planApproval: boolean; restartOnUpdate: boolean; notifications: boolean; claudeLinks: 'pane' | 'browser'; showImages: boolean; editor: string; todoPanel: boolean; workflowCard: boolean; worktrees: { location?: string; branchPrefix?: string }; diffBase: string; terminalCommand: string | null; prWatch: boolean; prAutoFix: boolean; findingsCard: boolean; fileEditing: boolean; splitView: boolean; sideChat: boolean; schedules: boolean; pluginReload: boolean; previewReload: boolean; previewCommand: string | null; simulatorFps: number; statusText: string | null; appearance: Appearance; configDirs: Record<string, string>; sidebar: SidebarConfig; error?: string };
 
 // Keys to set; null removes one.
-export type SettingsPatch = { permissionMode?: string | null; stickyPrompt?: boolean | null; artifacts?: boolean | null; fastMode?: boolean | null; alwaysAllow?: boolean | null; planApproval?: boolean | null; restartOnUpdate?: boolean | null; notifications?: boolean | null; claudeLinks?: 'pane' | 'browser' | null; showImages?: boolean | null; editor?: string | null; todoPanel?: boolean | null; workflowCard?: boolean | null; worktrees?: { location?: string; branchPrefix?: string } | null; diffBase?: string | null; terminalCommand?: string | null; prWatch?: boolean | null; prAutoFix?: boolean | null; findingsCard?: boolean | null; fileEditing?: boolean | null; splitView?: boolean | null; sideChat?: boolean | null; schedules?: boolean | null; pluginReload?: boolean | null; previewReload?: boolean | null; previewCommand?: string | null; simulatorFps?: number | null; statusText?: string | null; appearance?: Appearance | null; configDirs?: Record<string, string> | null; sidebar?: SidebarConfig | null };
+export type SettingsPatch = { permissionMode?: string | null; stickyPrompt?: boolean | null; artifacts?: boolean | null; fastMode?: boolean | null; alwaysAllow?: boolean | null; planApproval?: boolean | null; restartOnUpdate?: boolean | null; notifications?: boolean | null; claudeLinks?: 'pane' | 'browser' | null; showImages?: boolean | null; editor?: string | null; todoPanel?: boolean | null; workflowCard?: boolean | null; worktrees?: { location?: string; branchPrefix?: string } | null; diffBase?: string | null; terminalCommand?: string | null; prWatch?: boolean | null; prAutoFix?: boolean | null; findingsCard?: boolean | null; fileEditing?: boolean | null; splitView?: boolean | null; sideChat?: boolean | null; schedules?: boolean | null; pluginReload?: boolean | null; previewReload?: boolean | null; previewCommand?: string | null; simulatorFps?: number | null; statusText?: string | null; appearance?: Appearance | null; configDirs?: Record<string, string> | null; sidebar?: SidebarConfig | null; computers?: string[] | null; defaultComputer?: string | null };
 
 // Remembered between launches.
 // `fresh`: no prompt yet, so there is no conversation to resume.
@@ -124,6 +124,12 @@ export type SettingsPatch = { permissionMode?: string | null; stickyPrompt?: boo
 export type SessionRef = { sessionId: string; cwd: string; computer?: string; title?: string; fresh?: boolean };
 
 export type SavedLayout = { open: { sessionId: string; cwd: string; fresh?: boolean; computer?: string }[]; active: string | null };
+
+/** config.json's computers and defaultComputer, as the app reads them. */
+export type Computers = { computers: string[]; defaultComputer: string | null };
+
+/** A name config.json's computers can hold: an SSH destination, one word, not starting with - (it would read as an ssh option). */
+export const isComputerName = (c: unknown): c is string => typeof c === 'string' && /^[^-\s]\S*$/.test(c);
 
 export type BinderApi = {
   /** The user's home folder, for showing paths as ~/... */
@@ -135,6 +141,12 @@ export type BinderApi = {
    * destinations) and `defaultComputer` (the one new sessions start on; null for this Mac).
    */
   computers(): Promise<{ computers: string[]; defaultComputer: string | null }>;
+  /** Settings: adds an SSH destination to config.json's computers once its `binder sessions` answers; rejects with why it did not. */
+  addComputer(name: string): Promise<Computers>;
+  /** Settings: removes one, and makes this Mac the default when it was. */
+  removeComputer(name: string): Promise<Computers>;
+  /** Settings: where new sessions start (config.json's defaultComputer); null for this Mac. */
+  setDefaultComputer(name: string | null): Promise<Computers>;
   /**
    * Attaches to a session as connection `conn` (the window names it first, so
    * it knows the snapshot that arrives before this resolves), starting a host

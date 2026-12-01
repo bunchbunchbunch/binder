@@ -273,7 +273,8 @@ panel, your editor, images, notifications, plan approval, the findings card, fil
 preview's reload and server, the simulator's refresh rate, plugin changes, scheduled tasks,
 side chat, split view and windows, restarting sessions on a new build, the app's appearance,
 the sidebar's text, the status text, and config dirs (add one by typing or choosing its
-folder, then its config dir; pick one to remove it). The file is written in place, so a
+folder, then its config dir; pick one to remove it), and the
+[other computers](#other-computers) and which one new sessions start on. The file is written in place, so a
 symlink into a dotfiles repo stays one, and keys the app does not know stay. Open sessions
 keep the permission mode, artifacts, fast mode, always allow, plan approval, pull request
 watching and auto-fix, workflow card and config dir they started with, so those apply to
@@ -426,7 +427,9 @@ offers nothing and the others reject. `makeFolder` only makes folders.
 ## Other computers
 
 The app can show another Mac's sessions beside this one's, so what Claude opens on screen
-(browsers, test windows, the iOS Simulator) opens there. List SSH destinations in this Mac's
+(browsers, test windows, the iOS Simulator) opens there. Settings (`⌘,`) adds one (Add a
+computer…, which runs its `binder sessions` over ssh first and shows why when that fails),
+removes one, and picks where new sessions start. Or list SSH destinations in this Mac's
 config.json, each anything `ssh` takes (a `Host` in `~/.ssh/config`, or `user@host`):
 
 ```json
@@ -435,7 +438,8 @@ config.json, each anything `ssh` takes (a `Host` in `~/.ssh/config`, or `user@ho
 
 That computer's sessions show in the sidebar and `⌘K` with its name beside them. `⌘N` offers a
 typed folder on each computer that has it (`Start in ~/code/app on mini`), and a recent folder
-starts where its sessions ran. Restart the app after changing the list.
+starts where its sessions ran. Changes made in Settings apply at once; restart the app after
+editing the file by hand.
 
 `"defaultComputer": "mini"` (one of `computers`) makes new sessions start there: its row comes
 first in `⌘N`, so Enter starts there, and the control socket's `open` (a pane's, say) starts a

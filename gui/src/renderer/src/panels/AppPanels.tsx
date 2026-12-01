@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Appearance, SessionRow, Settings, SettingsPatch, SidebarConfig } from '@shared/api';
+import { isComputerName, type Appearance, type Computers, type SessionRow, type Settings, type SettingsPatch, type SidebarConfig } from '@shared/api';
 import { ago, baseName, shortPath } from '../lib/format';
 import { DEFAULT_SIDEBAR, DEFAULT_STATUS, FIELDS, renderTemplate, sessionFields, sidebarTemplates, sidebarText } from '../lib/sidebarText';
-import { errText, openSession, refreshSessions, sameComputer, sessionFacts, setState, toast, useApp } from '../store';
+import { errText, openSession, refreshSessions, sameComputer, sessionFacts, setComputers, setState, toast, useApp } from '../store';
 import { Picker, type PickerItem } from '../components/Picker';
 
 // Panels that act on the window rather than one session: picking a session
@@ -276,18 +276,22 @@ const EDITORS: Array<[string, string]> = [
   ['idea --line {line} {file}', 'IntelliJ IDEA, at the line'],
 ];
 
-type SettingsView = { kind: 'list' | 'mode' | 'appearance' | 'folder' | 'editor' } | { kind: 'worktree'; field: 'location' | 'branchPrefix' } | { kind: 'diffBase' } | { kind: 'terminal' } | { kind: 'previewCommand' } | { kind: 'dir' | 'mapping'; folder: string } | { kind: 'sidebar'; line: SidebarLine };
+type SettingsView = { kind: 'list' | 'mode' | 'appearance' | 'folder' | 'editor' } | { kind: 'worktree'; field: 'location' | 'branchPrefix' } | { kind: 'diffBase' } | { kind: 'terminal' } | { kind: 'previewCommand' } | { kind: 'dir' | 'mapping'; folder: string } | { kind: 'sidebar'; line: SidebarLine } | { kind: 'addComputer' | 'startOn' } | { kind: 'computer'; name: string };
 
 /**
  * binder's config.json: permission mode, sticky prompt, appearance, the
- * sidebar's text, and config dirs. The sticky prompt, appearance and sidebar
- * apply at once; a running session keeps the permission mode and config dir
+ * sidebar's text, config dirs, and the other computers. The sticky prompt,
+ * appearance, sidebar and computers apply at once; a running session keeps the permission mode and config dir
  * it started with.
  */
 export function SettingsPanel({ close }: { close: () => void }) {
   const sessions = useApp((s) => s.sessions);
   const conns = useApp((s) => s.conns);
   const active = useApp((s) => s.active);
+  const computers = useApp((s) => s.computers);
+  const defaultComputer = useApp((s) => s.defaultComputer);
+  // The computer being checked before it is added.
+  const [checking, setChecking] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<SettingsView>({ kind: 'list' });
@@ -315,8 +319,81 @@ export function SettingsPanel({ close }: { close: () => void }) {
       return false;
     }
   };
+  const saveComputers = async (write: () => Promise<Computers>, msg: string): Promise<boolean> => {
+    try {
+      setComputers(await write());
+      setError(null);
+      toast(msg);
+      return true;
+    } catch (e) {
+      setError(errText(e));
+      return false;
+    }
+  };
   const back = () => setView({ kind: 'list' });
   const dirs = settings?.configDirs ?? {};
+
+  if (view.kind === 'addComputer') {
+    const typed = query.trim();
+    const items: PickerItem[] = !checking && isComputerName(typed) && !computers.includes(typed) ? [{ key: 'add', label: `Add: ${typed}`, description: 'Checks first that its binder lists its sessions over ssh' }] : [];
+    const add = () => {
+      setChecking(typed);
+      void saveComputers(() => window.binder.addComputer(typed), `Added ${typed}: its sessions show in the sidebar and ⌘K`).then((ok) => {
+        setChecking(null);
+        if (!ok) return;
+        setLast(`computer:${typed}`);
+        back();
+      });
+    };
+    return (
+      <Picker
+        key="addComputer"
+        title="Add a computer"
+        subtitle={error ?? (checking ? `Checking ${checking}: running binder sessions there…` : 'An SSH destination (a Host in ~/.ssh/config, or user@host) with SSH by key and binder on its PATH')}
+        items={items}
+        search={{ query, onChange: (q) => (setQuery(q), setError(null)), placeholder: 'Type an SSH destination, e.g. desk' }}
+        onSelect={add}
+        onCancel={() => (setError(null), back())}
+        empty={checking ? 'Checking…' : computers.includes(typed) ? `${typed} is already one` : 'Type an SSH destination'}
+        hint="⏎ checks and adds · esc back"
+      />
+    );
+  }
+
+  if (view.kind === 'computer') {
+    const { name } = view;
+    return (
+      <Picker
+        key="computer"
+        title={`Computer ${name}`}
+        subtitle={error ?? (name === defaultComputer ? 'New sessions start here; removing it starts them on this Mac' : undefined)}
+        items={[
+          { key: 'remove', label: 'Remove', description: 'Its sessions leave the sidebar and ⌘K; they keep running there' },
+          { key: 'keep', label: 'Keep' },
+        ]}
+        onSelect={(i) => (i.key === 'keep' ? back() : void saveComputers(() => window.binder.removeComputer(name), `Removed ${name}`).then((ok) => ok && (setLast('addComputer'), back())))}
+        onCancel={back}
+        hint="↑↓ move · ⏎ select · esc back"
+      />
+    );
+  }
+
+  if (view.kind === 'startOn') {
+    const current = defaultComputer ?? '';
+    const items: PickerItem[] = [{ key: 'here', label: 'This Mac' }, ...computers.map((k) => ({ key: `on:${k}`, label: k }))].map((c) => ({ ...c, mark: (c.key === 'here' ? '' : c.label) === current ? '✓' : ' ', markColor: '#98C379' }));
+    return (
+      <Picker
+        key="startOn"
+        title="New sessions start on"
+        subtitle={error ?? "⌘N offers it first, and the control socket's open starts a session there"}
+        items={items}
+        initial={Math.max(0, items.findIndex((c) => c.mark === '✓'))}
+        onSelect={(i) => void saveComputers(() => window.binder.setDefaultComputer(i.key === 'here' ? null : i.label), `New sessions start on ${i.label}`).then((ok) => ok && back())}
+        onCancel={back}
+        hint="↑↓ move · ⏎ select · esc back"
+      />
+    );
+  }
 
   if (view.kind === 'mode') {
     const current = settings?.permissionMode ?? 'unset';
@@ -633,6 +710,9 @@ export function SettingsPanel({ close }: { close: () => void }) {
         { key: 'sidebar:status', label: SIDEBAR_LABEL.status, description: settings.statusText ?? DEFAULT_STATUS },
         ...Object.entries(dirs).map(([f, d]) => ({ key: `dir:${f}`, label: `Config dir for ${f}`, description: d })),
         { key: 'add', label: 'Add a config dir…', description: Object.keys(dirs).length ? undefined : 'For a second account: Claude in a folder you pick uses another config dir' },
+        ...(computers.length ? [{ key: 'startOn', label: 'New sessions start on', description: defaultComputer ?? 'This Mac' }] : []),
+        ...computers.map((k) => ({ key: `computer:${k}`, label: `Computer ${k}`, description: 'Its sessions show in the sidebar and ⌘K, over ssh' })),
+        { key: 'addComputer', label: 'Add a computer…', description: computers.length ? undefined : "Another Mac's sessions beside this one's, over ssh" },
       ]
     : [];
   const pick = (item: PickerItem) => {
@@ -754,6 +834,12 @@ export function SettingsPanel({ close }: { close: () => void }) {
       setQuery('');
       return setView({ kind: 'folder' });
     }
+    if (item.key === 'startOn') return setView({ kind: 'startOn' });
+    if (item.key === 'addComputer') {
+      setQuery('');
+      return setView({ kind: 'addComputer' });
+    }
+    if (item.key.startsWith('computer:')) return setView({ kind: 'computer', name: item.key.slice('computer:'.length) });
     setView({ kind: 'mapping', folder: item.key.slice('dir:'.length) });
   };
   return (

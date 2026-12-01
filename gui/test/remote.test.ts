@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readComputers, readDefaultComputer } from '../src/main/binder';
+import { readComputers, readDefaultComputer, writeComputers } from '../src/main/binder';
 import { Remote, shellQuote } from '../src/main/remote';
 
 // Another computer over e2e/fixtures/fake-ssh, which runs the command here as
@@ -38,6 +38,20 @@ describe("config.json's computers", () => {
     expect(readDefaultComputer({ BINDER_CONFIG: file })).toBe(null);
     writeFileSync(file, JSON.stringify({ defaultComputer: 'mini' }));
     expect(readDefaultComputer({ BINDER_CONFIG: file })).toBe(null);
+  });
+
+  it('writes them in place, keeping the other keys; none, or a default that is not one of them, removes the key', () => {
+    const file = join(tmp, 'write.json');
+    const env = { BINDER_CONFIG: file };
+    const saved = () => JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ permissionMode: 'plan', computers: ['mini'] }));
+    expect(writeComputers(env, ['mini', 'desk'], 'desk')).toEqual({ computers: ['mini', 'desk'], defaultComputer: 'desk' });
+    expect(saved()).toEqual({ permissionMode: 'plan', computers: ['mini', 'desk'], defaultComputer: 'desk' });
+    expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(saved(), null, 2) + '\n');
+    expect(writeComputers(env, ['mini'], 'desk')).toEqual({ computers: ['mini'], defaultComputer: null });
+    expect(saved()).toEqual({ permissionMode: 'plan', computers: ['mini'] });
+    expect(writeComputers(env, [], null)).toEqual({ computers: [], defaultComputer: null });
+    expect(saved()).toEqual({ permissionMode: 'plan' });
   });
 });
 

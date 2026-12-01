@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { ControlReply, ControlRequest, OpenRequest, PaneInfo, Rect, SavedLayout, SessionList, SessionRef, Settings, SettingsPatch, SidebarScriptInput } from '../shared/api';
+import { isComputerName, type Computers, type ControlReply, type ControlRequest, type OpenRequest, type PaneInfo, type Rect, type SavedLayout, type SessionList, type SessionRef, type Settings, type SettingsPatch, type SidebarScriptInput } from '../shared/api';
 import type { HostMessage } from '../shared/wire';
-import { archiveSession, binder, scheduleCommand, ensureHost, listSessions, searchSessions, readComputers, readDefaultComputer, readPanes, readSettings, repoInfo, runSidebarScript, stateDir, writeSettings, type PaneConfig, type WebPaneConfig } from './binder';
+import { archiveSession, binder, scheduleCommand, ensureHost, listSessions, searchSessions, readComputers, readDefaultComputer, readPanes, readSettings, repoInfo, runSidebarScript, stateDir, writeComputers, writeSettings, type PaneConfig, type WebPaneConfig } from './binder';
 import { listenControl } from './control';
 import { subfolders } from './paneBridge';
 import { HostConnection, processStream, socketStream, type HostStream } from './hostConnection';
@@ -59,9 +59,11 @@ async function remote(name: string): Promise<Remote> {
   const env = await loginEnv();
   if (!readComputers(env).includes(name)) throw new Error(`config.json's computers has no ${name}`);
   let r = remotes.get(name);
-  if (!r) remotes.set(name, (r = new Remote(name, env.BINDER_SSH || 'ssh', join(stateDir(env), 'ssh'))));
+  if (!r) remotes.set(name, (r = newRemote(env, name)));
   return r;
 }
+
+const newRemote = (env: NodeJS.ProcessEnv, name: string) => new Remote(name, env.BINDER_SSH || 'ssh', join(stateDir(env), 'ssh'));
 
 /** Makes sure a host serves the session, here or on req.computer, and opens the line to it. */
 async function hostStream(req: OpenRequest, sessionId: string, dropped: () => boolean): Promise<HostStream | null> {
@@ -161,6 +163,29 @@ function registerIpc(): void {
   ipcMain.handle('computers', async () => {
     const env = await loginEnv();
     return { computers: readComputers(env), defaultComputer: readDefaultComputer(env) };
+  });
+  // Settings' Computers. One is added only once its `binder sessions` answers over ssh.
+  ipcMain.handle('addComputer', async (_e, name: string): Promise<Computers> => {
+    const env = await loginEnv();
+    if (!isComputerName(name)) throw new Error('An SSH destination is one word that does not start with -');
+    const computers = readComputers(env);
+    if (computers.includes(name)) throw new Error(`${name} is already one of the computers`);
+    const r = newRemote(env, name);
+    await r.sessions();
+    const next = writeComputers(env, [...computers, name], readDefaultComputer(env));
+    remotes.set(name, r);
+    return next;
+  });
+  ipcMain.handle('removeComputer', async (_e, name: string): Promise<Computers> => {
+    const env = await loginEnv();
+    const def = readDefaultComputer(env);
+    const next = writeComputers(env, readComputers(env).filter((k) => k !== name), def === name ? null : def);
+    remotes.delete(name);
+    return next;
+  });
+  ipcMain.handle('setDefaultComputer', async (_e, name: string | null): Promise<Computers> => {
+    const env = await loginEnv();
+    return writeComputers(env, readComputers(env), name);
   });
   ipcMain.handle('open', (e, conn: string, req: OpenRequest) => {
     owners.set(conn, e.sender);

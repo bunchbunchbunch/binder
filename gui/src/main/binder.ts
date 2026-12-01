@@ -3,7 +3,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, wr
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { SessionRow, Settings, SettingsPatch, SidebarConfig, SidebarScriptInput, SessionHit } from '../shared/api';
+import { isComputerName, type Computers, type SessionRow, type Settings, type SettingsPatch, type SidebarConfig, type SidebarScriptInput, type SessionHit } from '../shared/api';
 import { onLines } from './lines';
 
 export type PaneConfig = { name: string; command: string; cwd?: string };
@@ -188,8 +188,7 @@ export function readComputers(env: NodeJS.ProcessEnv): string[] {
   } catch {
     return [];
   }
-  // A name that starts with - would read as an ssh option.
-  return Array.isArray(computers) ? [...new Set(computers.filter((c): c is string => typeof c === 'string' && /^[^-\s]\S*$/.test(c)))] : [];
+  return Array.isArray(computers) ? [...new Set(computers.filter(isComputerName))] : [];
 }
 
 /** config.json's `defaultComputer`: one of `computers`, where new sessions start; null for this Mac. */
@@ -201,6 +200,16 @@ export function readDefaultComputer(env: NodeJS.ProcessEnv): string | null {
     return null;
   }
   return typeof name === 'string' && readComputers(env).includes(name) ? name : null;
+}
+
+/**
+ * Writes config.json's computers and defaultComputer as writeSettings does:
+ * no computers removes the key, and so does a default that is not one of them
+ * (this Mac).
+ */
+export function writeComputers(env: NodeJS.ProcessEnv, computers: string[], defaultComputer: string | null): Computers {
+  writeSettings(env, { computers: computers.length ? computers : null, defaultComputer: defaultComputer && computers.includes(defaultComputer) ? defaultComputer : null });
+  return { computers: readComputers(env), defaultComputer: readDefaultComputer(env) };
 }
 
 /**
