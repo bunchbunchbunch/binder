@@ -1,4 +1,4 @@
-import { shell, WebContentsView, type BrowserWindow } from 'electron';
+import { app, session, shell, WebContentsView, type BrowserWindow } from 'electron';
 import type { Rect, SidePaneEvent } from '../shared/api';
 import { appKey, type KeyDesc } from '../shared/keys';
 
@@ -19,13 +19,13 @@ export function isClaudeLink(url: string): boolean {
 
 // Where the page may go itself: claude.ai and its sign-in (Google, Apple,
 // Anthropic). A link anywhere else opens in the browser.
-const SIGN_IN = [/(^|\.)claude\.ai$/, /(^|\.)anthropic\.com$/, /^accounts\.google\.com$/, /^appleid\.apple\.com$/];
-function staysHere(url: string): boolean {
+const PROVIDERS = [/^accounts\.google\.com$/, /^appleid\.apple\.com$/];
+const SIGN_IN = [/(^|\.)claude\.ai$/, /(^|\.)anthropic\.com$/, ...PROVIDERS];
+function onHosts(url: string, hosts: RegExp[]): boolean {
   const u = URL.parse(url);
-  if (!u) return false;
-  if (u.origin === claudeOrigin()) return true;
-  return u.protocol === 'https:' && SIGN_IN.some((r) => r.test(u.hostname));
+  return u !== null && u.protocol === 'https:' && hosts.some((r) => r.test(u.hostname));
 }
+const staysHere = (url: string): boolean => isClaudeLink(url) || onHosts(url, SIGN_IN);
 
 let view: WebContentsView | null = null;
 let shown = false;
@@ -35,7 +35,11 @@ function tell(win: BrowserWindow, e: SidePaneEvent): void {
 }
 
 function make(win: BrowserWindow): WebContentsView {
-  const v = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'persist:claude-ai' } });
+  const s = session.fromPartition('persist:claude-ai');
+  // Google turns away a sign-in from a browser built into an app, which it
+  // knows by the app's name in the user agent, so the pages see Chrome's.
+  s.setUserAgent(s.getUserAgent().replace(` ${app.getName()}/${app.getVersion()}`, '').replace(` Electron/${process.versions.electron}`, ''));
+  const v = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, session: s } });
   v.setVisible(false);
   win.contentView.addChildView(v);
   const wc = v.webContents;
@@ -50,9 +54,19 @@ function make(win: BrowserWindow): WebContentsView {
   wc.setWindowOpenHandler(({ url }) => {
     // A new tab on claude.ai itself loads here, as its links do.
     if (isClaudeLink(url)) void wc.loadURL(url).catch(() => {});
+    // A sign-in popup (Continue with Google) opens over the window, with the
+    // pane's cookies, so it can hand the sign-in back to the page; in the
+    // browser it has no page to hand it to.
+    else if (onHosts(url, PROVIDERS)) return { action: 'allow', overrideBrowserWindowOptions: { parent: win } };
     else if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
+  wc.on('did-create-window', (popup) =>
+    popup.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    }),
+  );
   wc.on('page-title-updated', (_e, title) => tell(win, { t: 'title', title }));
   wc.on('did-navigate', (_e, url) => tell(win, { t: 'url', url }));
   // claude.ai moves between its pages in the page (history.pushState).

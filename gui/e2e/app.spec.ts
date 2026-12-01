@@ -677,6 +677,52 @@ test("the side pane's page keeps claude.ai new tabs and in-page moves, and gives
   }
 });
 
+test("the side pane's sign-in popup (Continue with Google) opens over the window and hands the sign-in back to the page", async () => {
+  const { origin, fixture, server } = await claudeStandIn();
+  try {
+    run = await launch(fixture, { BINDER_CLAUDE_ORIGIN: origin });
+    const { app, page, project } = run;
+    const opened = await recordExternal(app);
+    await newSession(page, project);
+    await page.keyboard.type('link me a doc');
+    await page.keyboard.press('Enter');
+    await page.locator('.md a', { hasText: 'the doc' }).click();
+    await expect(page.locator('.side-pane .side-title')).toHaveText('Demo doc', { timeout: 20000 });
+    await expect.poll(() => app.windows().some((p) => p.url().startsWith(origin))).toBe(true);
+    const doc = app.windows().find((p) => p.url().startsWith(origin))!;
+    // Google's sign-in, served from here, in the pane's cookies.
+    await app.evaluate(({ session }) =>
+      session.fromPartition('persist:claude-ai').protocol.handle('https', () => new Response('<title>Sign in with Google</title>', { headers: { 'content-type': 'text/html' } })),
+    );
+    expect(await doc.evaluate(() => navigator.userAgent)).not.toMatch(/Electron|Binder/);
+
+    await doc.evaluate(() => {
+      addEventListener('message', (e) => ((window as unknown as { signedIn: unknown }).signedIn = e.data));
+      window.open('https://accounts.google.com/o/oauth2/v2/auth?display=popup', 'g_auth_code_window', 'width=590,height=830');
+    });
+    await expect.poll(() => app.windows().some((p) => p.url().startsWith('https://accounts.google.com/'))).toBe(true);
+    const popup = app.windows().find((p) => p.url().startsWith('https://accounts.google.com/'))!;
+    // Its own window, over the app's, with the pane's cookies.
+    expect(
+      await app.evaluate(({ BrowserWindow, WebContentsView }) => {
+        const [main] = BrowserWindow.getAllWindows().filter((w) => !w.getParentWindow());
+        const side = main.contentView.children.find((c) => c instanceof WebContentsView) as InstanceType<typeof WebContentsView>;
+        const child = BrowserWindow.getAllWindows().find((w) => w.getParentWindow() === main);
+        return child?.webContents.session === side.webContents.session;
+      }),
+    ).toBe(true);
+    await popup.evaluate(() => window.opener.postMessage('signed in', '*'));
+    await expect.poll(() => doc.evaluate(() => (window as unknown as { signedIn: unknown }).signedIn)).toBe('signed in');
+    // The popup's own new windows, and the page's other links off claude.ai, go to the browser.
+    await popup.evaluate(() => void window.open('https://support.google.com/accounts'));
+    await doc.evaluate(() => void window.open('https://www.anthropic.com/legal/privacy'));
+    await expect.poll(opened).toEqual(['https://support.google.com/accounts', 'https://www.anthropic.com/legal/privacy']);
+    expect(app.windows().filter((p) => p.url().startsWith('https://')).length).toBe(1);
+  } finally {
+    server.close();
+  }
+});
+
 test("a reload or a crashed page hides the side pane's page", async () => {
   const { origin, fixture, server } = await claudeStandIn();
   try {
