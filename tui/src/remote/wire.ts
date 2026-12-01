@@ -58,6 +58,8 @@ export type WireMeta = {
   running: number | null;
   // When the running turn started (ms since the epoch).
   runningSince: number | null;
+  // When the user last gave input: a prompt, a `!command`, or an answer (ms since the epoch).
+  inputAt: number | null;
   activity: string;
   // Thinking tokens so far in the running turn (Claude Code's estimate), 0 when idle.
   thinkingTokens: number;
@@ -164,6 +166,7 @@ const META: { [K in keyof WireMeta]: [(s: Source) => unknown, (s: Source) => Wir
   costUsd: [(s) => s.state.costUsd, (s) => s.state.costUsd ?? null],
   running: [(s) => s.state.running, (s) => s.state.running],
   runningSince: [(s) => s.runningSince, (s) => s.runningSince ?? null],
+  inputAt: [(s) => s.state.inputAt, (s) => s.state.inputAt ?? null],
   activity: [(s) => s.state.activity, (s) => s.state.activity],
   thinkingTokens: [(s) => s.state.thinkingTokens, (s) => s.state.thinkingTokens],
   interrupting: [(s) => s.state.interrupting, (s) => s.state.interrupting],

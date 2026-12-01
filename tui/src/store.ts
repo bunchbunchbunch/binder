@@ -156,6 +156,8 @@ export type State = {
   stopping: string[];
   // When the latest message was written (ms), to date background tasks.
   messageAt?: number;
+  // When the user last gave input (ms): a prompt, a `!command`, or an answer.
+  inputAt?: number;
   // The next prompt Claude Code predicts after a turn, until anything is sent.
   suggestion?: string;
   // The session's name (/rename, /fork's title, claude -n), shown above the tabs.
@@ -194,6 +196,7 @@ export type Action =
   | { type: 'interrupt_requested' }
   | { type: 'question'; question: Question }
   | { type: 'question_answered' }
+  | { type: 'input'; at: number }
   | { type: 'child_exit'; code: number | null; stderr: string[] }
   | { type: 'child_restarted' }
   // The child moved to another session (/clear, /resume): its tabs replace these.
@@ -813,6 +816,8 @@ function step(state: State, action: Action): State {
       return { ...state, question: action.question };
     case 'question_answered':
       return { ...state, question: undefined };
+    case 'input':
+      return { ...state, inputAt: action.at };
     case 'child_exit': {
       // Whatever was in flight is over; keep queued prompts so a respawn can send them.
       const tab = runningTab(state);

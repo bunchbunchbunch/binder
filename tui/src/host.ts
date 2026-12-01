@@ -246,7 +246,8 @@ export class SessionHost extends EventEmitter<HostEvents> {
     if (!this.prFix || this.busy || this.current.question || this.current.childExit) return;
     const text = this.prFix;
     this.prFix = null;
-    this.send(text);
+    // Binder's own prompt, not input from the user.
+    this.dispatch({ type: 'submit', prompt: text });
   }
 
   /** /pr's "fix": the failing checks or the review, asked now. */
@@ -359,6 +360,7 @@ export class SessionHost extends EventEmitter<HostEvents> {
    * bash mode. Returns the tab it went to.
    */
   send(text: string, images: ImageAttachment[] = [], intoTabId?: number): number {
+    this.noteInput();
     if (/^!\s*\S/.test(text)) return this.runBash(text.replace(/^!\s*/, ''));
     if (this.session.agent === 'codex' && images.some((a) => a.mediaType === 'application/pdf')) throw new Error('Codex reads images and text files, not PDFs');
     const target = intoTabId === undefined ? undefined : this.current.tabs.find((t) => t.id === intoTabId && !t.bash);
@@ -475,7 +477,16 @@ export class SessionHost extends EventEmitter<HostEvents> {
   private closeQuestion(): void {
     this.pending = null;
     this.always = [];
+    this.noteInput();
     this.dispatch({ type: 'question_answered' });
+  }
+
+  // The user gave input (a prompt, a `!command`, an answer): the Mac app's
+  // sidebar counts from here. Logged, so it lasts past the host.
+  private noteInput(): void {
+    const at = Date.now();
+    appendLocal(this.sessionId, { type: 'hc_input', at });
+    this.dispatch({ type: 'input', at });
   }
 
   private requireIdle(what: string): void {

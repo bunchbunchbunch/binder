@@ -10,6 +10,7 @@ import { HostServer } from '../src/remote/hostServer.js';
 import { hostRequest } from '../src/remote/hostClient.js';
 import { binderConfig } from '../src/config.js';
 import { initialState } from '../src/store.js';
+import { replay } from '../src/eventLog.js';
 import { FAKE_BIN, FIXTURES } from './helpers.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -88,6 +89,26 @@ describe('permission answers', () => {
     await expect(t.host.setPermissionMode('bogus')).rejects.toThrow('Not a permission mode: bogus (one of default, acceptEdits, plan, auto, dontAsk, bypassPermissions)');
     await t.host.setPermissionMode('acceptEdits');
     expect(t.requests('set_permission_mode').map((r) => r.mode)).toEqual(['acceptEdits']);
+  });
+});
+
+describe('the last input', () => {
+  it('is when a prompt was sent or a question answered, and replay keeps it', async () => {
+    const t = open('permission-suggestions.jsonl');
+    expect(t.host.state.inputAt).toBeUndefined();
+    const sent = Date.now();
+    t.host.send('make a folder');
+    const promptAt = t.host.state.inputAt!;
+    expect(promptAt).toBeGreaterThanOrEqual(sent);
+    await until(() => t.host.state.question !== undefined);
+    await sleep(20);
+    expect(t.host.state.inputAt).toBe(promptAt);
+    t.host.answer(t.host.state.question!.requestId, { 'Allow Bash?': 'Allow' });
+    const answerAt = t.host.state.inputAt!;
+    expect(answerAt).toBeGreaterThan(promptAt);
+    await until(() => t.host.state.running === null);
+    expect(t.host.state.inputAt).toBe(answerAt);
+    expect(replay(t.host.sessionId).inputAt).toBe(answerAt);
   });
 });
 

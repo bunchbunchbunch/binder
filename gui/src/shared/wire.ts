@@ -72,6 +72,8 @@ export type WireMeta = {
   backgroundTasks?: BackgroundTask[];
   // When the running turn started (ms), so the clock survives the app quitting.
   runningSince?: number | null;
+  // When the user last gave input (ms): a prompt, a `!command`, or an answer.
+  inputAt?: number | null;
   // The session's name (/rename), or null.
   title?: string | null;
   // Thinking tokens so far in the running turn (Claude Code's estimate), 0 when idle.

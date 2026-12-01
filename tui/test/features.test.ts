@@ -134,6 +134,8 @@ describe('Claude Code transcripts', () => {
     expect(tab.earlier[0].result?.durationMs).toBe(4000);
     expect([tab.prompt, tab.uuid, tab.status]).toEqual(['/context', 'p2', 'done']);
     expect(s.running).toBeNull();
+    // The last prompt, which has no timestamp: the line before it.
+    expect(s.inputAt).toBe(Date.parse('2026-10-04T10:00:04Z'));
   });
 });
 

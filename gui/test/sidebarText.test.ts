@@ -32,6 +32,7 @@ const facts = (extra: Partial<SessionFacts> = {}): SessionFacts => ({
   unseen: false,
   runningSince: null,
   lastTurnMs: 95000,
+  inputAt: null,
   ...extra,
 });
 
@@ -124,6 +125,17 @@ describe('a session row', () => {
     // Idle: the last turn's length, no activity.
     expect(sessionFields(facts(), 0)).toMatchObject({ elapsed: '1m', activity: '', prompt: 'Now add tests' });
     expect(sessionFields(facts({ state: null, lastTurnMs: null }), 0)).toMatchObject({ elapsed: '', model: '', modelLetter: '', tabs: '' });
+  });
+
+  it('counts {elapsed} from your last input, through follow-up turns and idle time; {turn} is the turn alone', () => {
+    const min = 60_000;
+    // Asked 7 minutes ago; the follow-up turn about background work started 3 minutes ago.
+    const working = facts({ state: state({ running: 2 }), runningSince: 4 * min, inputAt: 0 });
+    expect(sessionFields(working, 7 * min)).toMatchObject({ elapsed: '7m', turn: '3m' });
+    // Done after a 95s turn, and still counting since you last answered.
+    expect(sessionFields(facts({ inputAt: 0 }), 50 * min)).toMatchObject({ elapsed: '50m', turn: '1m' });
+    // A host that does not say: the turn's time, as before.
+    expect(sessionFields(facts(), 50 * min)).toMatchObject({ elapsed: '1m', turn: '1m' });
   });
 
   it('writes durations in whole minutes, rounded down', () => {

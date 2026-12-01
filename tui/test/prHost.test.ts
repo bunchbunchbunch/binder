@@ -42,6 +42,8 @@ describe('PR auto-fix', () => {
     await until(() => prompts().length === 1);
     expect(prompts()[0]).toMatch(/^\[binder\] CI checks failed on PR #12 \(lint, test\)/);
     expect(host.state.pr?.checks.failing).toEqual(['lint', 'test']);
+    // Binder's own prompt is not input from the user.
+    expect(host.state.inputAt).toBeUndefined();
     // The same failure on the same commit is not asked about again.
     await until(() => host.state.running === null && host.state.tabs.length === 1);
     await host.refreshPr();

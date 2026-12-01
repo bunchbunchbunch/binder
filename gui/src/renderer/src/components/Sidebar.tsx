@@ -4,7 +4,7 @@ import { paneId, sessionFacts, setState, useApp } from '../store';
 
 // The panes, then the open sessions (⌘1-9 in that order). A session's row says
 // what config.json's sidebar templates make of it (by default its status icon,
-// how long its turn ran, and its first prompt), and pulses while it opens. A
+// how long since you last gave it input, and its first prompt), and pulses while it opens. A
 // session on another computer (config.json's computers) carries that
 // computer's name. Drag the sidebar's edge to resize it (remembered);
 // double-click the edge for the default.
@@ -16,8 +16,9 @@ export function Sidebar({ onNew, onGuide }: { onNew: () => void; onGuide: () => 
   const panes = useApp((s) => s.panes);
   const active = useApp((s) => s.active);
   const templates = sidebarTemplates(useApp((s) => s.sidebar));
-  // {elapsed} counts up while a turn runs.
-  const ticking = (usesField(templates.title, 'elapsed') || usesField(templates.subtitle, 'elapsed')) && conns.some((c) => c.state?.running != null);
+  // {elapsed} counts up from your last input, {turn} while a turn runs.
+  const uses = (field: string) => usesField(templates.title, field) || usesField(templates.subtitle, field);
+  const ticking = (uses('elapsed') || uses('turn')) && conns.some((c) => c.state?.running != null || c.state?.inputAt != null);
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!ticking) return;

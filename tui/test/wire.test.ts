@@ -90,8 +90,8 @@ describe('wire patches', () => {
     state = reduce(state, { type: 'question', question: { requestId: 'r1', toolName: 'Bash', toolInput: { command: 'rm -rf build' }, reason: 'Outside the project', questions: [{ question: 'Allow Bash?', options: [{ label: 'Allow' }, { label: 'Deny' }] }] } });
     const p = diff(before, { state, cwd: '/w' })!;
     expect(p.meta?.question).toMatchObject({ requestId: 'r1', kind: 'permission', toolName: 'Bash', toolInput: { command: 'rm -rf build' }, reason: 'Outside the project' });
-    const after = reduce(state, { type: 'question_answered' });
-    expect(diff({ state, cwd: '/w' }, { state: after, cwd: '/w' })!.meta).toEqual({ question: null });
+    const after = reduce(reduce(state, { type: 'input', at: 1234 }), { type: 'question_answered' });
+    expect(diff({ state, cwd: '/w' }, { state: after, cwd: '/w' })!.meta).toEqual({ question: null, inputAt: 1234 });
   });
 
   it('cut long tool output and inputs', () => {

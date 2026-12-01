@@ -18,10 +18,12 @@ import { initialState, reduce, type State } from './store.js';
 export type PromptMarker = { type: 'hc_prompt'; prompt: string; tabId: number; kind?: 'followup' | 'steer'; uuid?: string; auto?: true };
 
 // Binder's own entries: a `!command` it ran (start, then its output), a
-// rewind, a background task the user stopped, and a new child starting
-// (which counts cost from zero; replayed as an event).
+// rewind, a background task the user stopped, a new child starting
+// (which counts cost from zero; replayed as an event), and when the user gave
+// input (a prompt, a `!command`, an answer).
 export type LocalMarker =
   | { type: 'hc_spawn' }
+  | { type: 'hc_input'; at: number }
   | { type: 'hc_bash'; tabId: number; command: string }
   | { type: 'hc_bash_done'; tabId: number; output: string; exitCode: number | null }
   | { type: 'hc_rewind'; uuid: string }
@@ -75,6 +77,8 @@ export function replay(sessionId: string): State {
       state = reduce(state, { type: 'bash_done', tabId: m.tabId, output: m.output, exitCode: m.exitCode });
     } else if (e.type === 'hc_rewind') {
       state = reduce(state, { type: 'rewind', uuid: (e as unknown as { uuid: string }).uuid });
+    } else if (e.type === 'hc_input') {
+      state = reduce(state, { type: 'input', at: (e as unknown as { at: number }).at });
     } else if (e.type === 'hc_stop_task') {
       state = reduce(state, { type: 'task_stopping', taskId: (e as unknown as { taskId: string }).taskId });
     } else {

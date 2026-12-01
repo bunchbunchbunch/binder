@@ -319,7 +319,8 @@ show when the app next comes to the front.
 | `branch` | the folder's git branch |
 | `model`, `modelLetter` | `Opus 5.5`, and `O` |
 | `effort` | the effort level |
-| `elapsed` | how long the running turn has taken, or the last one took, in whole minutes rounded down (`0m`, `3m`, `1h5m`) |
+| `elapsed` | time since you last gave the session input (a prompt, a `!command`, or an answer to a question or permission prompt), in whole minutes rounded down (`0m`, `3m`, `1h5m`); it keeps counting through Claude's follow-up turns about background work, and while the session sits idle |
+| `turn` | how long the running turn has taken, or the last one took, in the same form |
 | `activity` | what the running turn does: `Thinking`, `Running Bash` |
 | `waiting` | `waiting for you` while a question is open |
 | `context` | tokens in context (`45.2k`) |

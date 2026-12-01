@@ -222,6 +222,7 @@ export function replayTranscript(sessionId: string, path: string): State {
         state = reduce(state, { type: 'sent', tabId: state.tabs[0].id, uuid: e.uuid });
       }
       turnStart = at;
+      if (at) state = reduce(state, { type: 'input', at });
     } else if (!e.isMeta && state.running !== null) {
       state = reduce(state, { type: 'event', event: { type: e.type, message: e.message, parent_tool_use_id: null } as ClaudeEvent });
     }

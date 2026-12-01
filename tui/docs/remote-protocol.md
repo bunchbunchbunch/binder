@@ -199,7 +199,8 @@ snapshot, then patches at most every 120 ms while something changes.
 once a turn has reported it, or null), `costUsd` (what the session has cost, in dollars at
 API list prices, summed across every child binder ran for it, or null),
 `running` (tab id or null), `runningSince` (when the running turn started, in ms since the
-epoch, or null), `activity` (Claude Code's latest status: `requesting` while an API request
+epoch, or null), `inputAt` (when the user last gave input: a prompt, a `!command`, or an answer
+to a question or permission prompt, in ms since the epoch, or null), `activity` (Claude Code's latest status: `requesting` while an API request
 waits for its response to start streaming, `compacting`, or empty), `thinkingTokens` (Claude
 Code's estimate of the running turn's thinking tokens so far, 0 when idle), `interrupting`, `canSteer`, `queue`
 (`[{tabId, prompt, followup, auto?}]`; `auto` marks binder's own follow-up about background
