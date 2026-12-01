@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path';
 
 // ~/.config/binder/config.json: one person's defaults, kept out of the code.
 //   permissionMode  passed to claude as --permission-mode, unless one comes after --
-//   configDirs      folder -> CLAUDE_CONFIG_DIR for claude run inside it, when
-//                   CLAUDE_CONFIG_DIR is not set already
+//   configDirs      folder -> CLAUDE_CONFIG_DIR for claude run inside it, over an
+//                   inherited one (see childEnv)
 //   stickyPrompt    keep the tab's latest prompt under the tab bar; on unless false
 //   markdownStyle   how responses render: vivid (the default) or classic
 //   agent           what new sessions run: claude (the default) or codex

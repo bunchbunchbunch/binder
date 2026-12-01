@@ -356,6 +356,20 @@ describe('binder sessions', () => {
     expect((JSON.parse(binder()) as { archived?: boolean }[]).some((r) => r.archived)).toBe(false);
   });
 
+  it("still lists the default account's sessions when started with the work account's CLAUDE_CONFIG_DIR", () => {
+    // The Mac app launched from a shell in the work folder passes its hook's CLAUDE_CONFIG_DIR on.
+    const dir = mkdtempSync('/tmp/bs-');
+    const work = join(dir, 'claude-work');
+    transcript(join(dir, '.claude'), '00000000-0000-4000-8000-0000000000c1', 'personal project', 'cli');
+    transcript(work, '00000000-0000-4000-8000-0000000000c2', 'work project', 'cli');
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ configDirs: { [join(dir, 'w')]: work } }));
+    const out = execFileSync(process.execPath, [join(ROOT, 'bin/binder.mjs'), 'sessions'], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: dir, BINDER_STATE_DIR: join(dir, 's'), CLAUDE_CONFIG_DIR: work, BINDER_CONFIG: join(dir, 'config.json') },
+    });
+    expect((JSON.parse(out) as { title: string }[]).map((r) => r.title).sort()).toEqual(['personal project', 'work project']);
+  });
+
   it('refuses an unknown or missing session id and an unknown flag, changing nothing', () => {
     const dir = mkdtempSync('/tmp/bs-');
     const env = { ...process.env, BINDER_STATE_DIR: join(dir, 's'), CLAUDE_CONFIG_DIR: join(dir, 'claude'), BINDER_CONFIG: join(dir, 'config.json') };

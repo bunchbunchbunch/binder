@@ -7,14 +7,13 @@ import { archiveSession, archivedIds } from '../archive.js';
 import { searchSessions } from '../search.js';
 import { findTranscript, listTranscripts } from '../transcripts.js';
 import { logPath } from '../eventLog.js';
-import { configDir } from '../paths.js';
+import { knownConfigDirs } from '../paths.js';
 import { USAGE, enterWorktree, initialStateFor, launchConfigDir, parseArgs, sessionFor } from '../args.js';
 import { HostServer } from './hostServer.js';
 import { liveElsewhere } from './sockets.js';
 import { expandHome, remoteCommand } from './config.js';
 import { listSessions, serve } from './serve.js';
 import { attachMain, startMain } from './start.js';
-import { binderConfig } from '../config.js';
 
 // Entry for the commands that need no terminal UI: `binder host`, `binder
 // start`, `binder attach`, `binder serve`, `binder sessions`, `binder remote ...`
@@ -92,7 +91,7 @@ async function sessionsMain(argv: string[]): Promise<void> {
   // An error as JSON too ({error}), besides the exit code and stderr.
   const refuse = (error: string): Error => (process.stdout.write(JSON.stringify({ error }) + '\n'), new Error(error));
   if (flag !== undefined && !['--search', '--archive', '--unarchive'].includes(flag)) throw refuse(`Unknown: binder sessions ${flag} (--search TEXT, --archive ID, --unarchive ID)`);
-  const dirs = [...new Set([configDir(), ...Object.values(binderConfig().configDirs ?? {}).map(expandHome)])];
+  const dirs = knownConfigDirs();
   if (flag === '--archive' || flag === '--unarchive') {
     if (!arg) throw refuse(`binder sessions ${flag} needs a session id`);
     // Only a session binder or Claude Code knows (or an archived one, to unarchive): a mistyped id is not kept.

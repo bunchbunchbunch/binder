@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, mkdtempSync, readFileSync, statSync, symlinkSync,
 import { spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { childEnv, stateDir, STATE_FILE_MODE } from '../src/paths.js';
+import { childEnv, knownConfigDirs, stateDir, STATE_FILE_MODE } from '../src/paths.js';
 import { readConfig, saveConfig } from '../src/config.js';
 import { FIXTURES } from './helpers.js';
 
@@ -32,9 +32,38 @@ describe('state dir is private to the user', () => {
 
 describe('account routing', () => {
   const config = { configDirs: { '~/work': '~/.claude-alt' } };
-  it('inherits CLAUDE_CONFIG_DIR untouched when set', () => {
+  it('gives a configDirs folder its config dir over an inherited CLAUDE_CONFIG_DIR', () => {
     const env = { CLAUDE_CONFIG_DIR: '/custom' };
-    expect(childEnv(join(homedir(), 'work', 'repo'), env, config).CLAUDE_CONFIG_DIR).toBe('/custom');
+    expect(childEnv(join(homedir(), 'work', 'repo'), env, config).CLAUDE_CONFIG_DIR).toBe(join(homedir(), '.claude-alt'));
+  });
+  it('keeps an inherited CLAUDE_CONFIG_DIR outside every configDirs folder', () => {
+    expect(childEnv(join(homedir(), 'other'), { CLAUDE_CONFIG_DIR: '/custom' }, config).CLAUDE_CONFIG_DIR).toBe('/custom');
+    expect(childEnv(join(homedir(), 'other'), { CLAUDE_CONFIG_DIR: '/custom' }, {}).CLAUDE_CONFIG_DIR).toBe('/custom');
+  });
+  it('does not carry a config dir set for a configDirs folder to other folders', () => {
+    // Binder (or the Mac app) started from a shell in ~/work, whose hook set the work account.
+    for (const leaked of [join(homedir(), '.claude-alt'), '~/.claude-alt']) {
+      const env = { CLAUDE_CONFIG_DIR: leaked, PATH: '/bin' };
+      expect(childEnv(join(homedir(), 'other', 'repo'), env, config).CLAUDE_CONFIG_DIR).toBeUndefined();
+      expect(childEnv(join(homedir(), 'other', 'repo'), env, config).PATH).toBe('/bin');
+      expect(childEnv(join(homedir(), 'work', 'repo'), env, config).CLAUDE_CONFIG_DIR).toBe(join(homedir(), '.claude-alt'));
+      expect(env.CLAUDE_CONFIG_DIR).toBe(leaked); // the inherited env is left alone
+    }
+  });
+  it("reaches Claude Code's default config dir by unsetting CLAUDE_CONFIG_DIR", () => {
+    // Set to ~/.claude, Claude Code would read another keychain login and .claude.json.
+    const both = { configDirs: { '~/work': '~/.claude-alt', '~/home': '~/.claude' } };
+    expect(childEnv(join(homedir(), 'home', 'repo'), { CLAUDE_CONFIG_DIR: join(homedir(), '.claude-alt') }, both).CLAUDE_CONFIG_DIR).toBeUndefined();
+    expect(childEnv(join(homedir(), 'home'), { CLAUDE_CONFIG_DIR: '/custom' }, both)).not.toHaveProperty('CLAUDE_CONFIG_DIR');
+    expect(childEnv(join(homedir(), 'home'), {}, both)).not.toHaveProperty('CLAUDE_CONFIG_DIR');
+  });
+  it('knows every config dir binder may run claude with', () => {
+    const alt = join(homedir(), '.claude-alt');
+    expect(knownConfigDirs({}, config)).toEqual([join(homedir(), '.claude'), alt]);
+    expect(knownConfigDirs({ CLAUDE_CONFIG_DIR: '/custom' }, config)).toEqual(['/custom', alt]);
+    // Inherited for ~/work only: folders outside it use the default, so it is looked in too.
+    expect(knownConfigDirs({ CLAUDE_CONFIG_DIR: alt }, config)).toEqual([join(homedir(), '.claude'), alt]);
+    expect(knownConfigDirs({ CLAUDE_CONFIG_DIR: '/custom' }, {})).toEqual(['/custom']);
   });
   it('turns on file checkpointing for /rewind unless the user set it', () => {
     expect(childEnv('/tmp', {}).CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING).toBe('true');

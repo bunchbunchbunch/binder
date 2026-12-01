@@ -8,9 +8,9 @@ import type { ClaudeEvent, ControlRequestEvent, FastModeState, OtherSystemEvent 
 import type { PermissionUpdate } from './permissions.js';
 import { binderConfig } from './config.js';
 import { appendLocal, appendPrompt, appendRaw, logPath, type LocalMarker } from './eventLog.js';
-import { childEnv, configDir, stateDir } from './paths.js';
+import { childEnv, configDir, knownConfigDirs, stateDir } from './paths.js';
 import type { SlashCommand } from './slashCommands.js';
-import { findTranscript } from './transcripts.js';
+import { adoptTranscript } from './transcripts.js';
 
 export type SessionOptions = {
   sessionId: string;
@@ -153,9 +153,12 @@ export class Session extends EventEmitter<SessionEvents> implements AgentSession
   start(): void {
     const id = this.id;
     const env = childEnv(this.dir, process.env, this.config);
+    // The transcript to resume (or fork), brought over from another account's
+    // config dir if the session ran under that one.
+    const transcript = this.resume && adoptTranscript(configDir(env), this.forkFrom ?? id, knownConfigDirs(process.env, this.config));
     // Nothing to resume (linked to a todo but never used, or cleaned up by
     // Claude Code): start it fresh under the same id instead of failing.
-    if (this.resume && !this.forkFrom && !findTranscript(configDir(env), id)) this.resume = false;
+    if (this.resume && !this.forkFrom && !transcript) this.resume = false;
     const args = buildArgs({ sessionId: id, resume: this.resume, passthrough: this.opts.passthrough.concat(this.extraArgs), forkFrom: this.forkFrom }, this.config);
     const proc = new ClaudeProcess({
       bin: this.opts.bin ?? process.env.BINDER_CLAUDE_BIN ?? 'claude',

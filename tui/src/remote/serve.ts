@@ -13,7 +13,7 @@ import { lockPath, socketPath, socketSessionIds } from './sockets.js';
 import { insideRoots } from './hostServer.js';
 import { readSessions } from '../sessions.js';
 import { findTranscript, listTranscripts, summarize } from '../transcripts.js';
-import { configDir, stateDir } from '../paths.js';
+import { knownConfigDirs, stateDir } from '../paths.js';
 import { logPath } from '../eventLog.js';
 
 // `binder serve`: the gateway (docs/remote-protocol.md). Holds one WebSocket to
@@ -91,7 +91,7 @@ type ListOptions = {
 };
 
 /** Live hosts first, then what /resume would offer, newest first, inside the allowed roots. */
-export async function listSessions(roots: string[] | undefined, { configDirs = [configDir()], interactiveOnly = false, includeArchived = false }: ListOptions = {}): Promise<SessionRow[]> {
+export async function listSessions(roots: string[] | undefined, { configDirs = knownConfigDirs(), interactiveOnly = false, includeArchived = false }: ListOptions = {}): Promise<SessionRow[]> {
   const rows = new Map<string, SessionRow>();
   const transcripts = configDirs
     .flatMap((d) => listTranscripts(d))
@@ -200,7 +200,7 @@ function realTarget(dir: string): string {
 function sessionCwd(sessionId: string): string | undefined {
   const rec = readSessions().find((s) => s.id === sessionId);
   if (rec?.cwd) return rec.cwd;
-  const transcript = findTranscript(configDir(), sessionId);
+  const transcript = knownConfigDirs().map((d) => findTranscript(d, sessionId)).find(Boolean);
   return transcript ? summarize(transcript)?.cwd || undefined : undefined;
 }
 

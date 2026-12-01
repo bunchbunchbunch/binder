@@ -34,10 +34,28 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
 
 export const expandHome = (p: string) => resolve(p.replace(/^~(?=$|\/)/, homedir()));
 
+// configDirs as [folder, config dir] pairs, both expanded.
+const folderRules = (config: BinderConfig): [string, string][] => Object.entries(config.configDirs ?? {}).map(([folder, dir]) => [expandHome(folder), expandHome(dir)]);
+
+// An inherited CLAUDE_CONFIG_DIR that configDirs gives to a folder was set for
+// that folder (by a shell hook there, when binder or the Mac app started from
+// it), so it does not carry to sessions in other folders.
+const setForAFolder = (env: NodeJS.ProcessEnv, rules: [string, string][]): boolean => !!env.CLAUDE_CONFIG_DIR && rules.some(([, dir]) => dir === expandHome(env.CLAUDE_CONFIG_DIR!));
+
+// Every config dir binder may run claude with: the one for folders outside
+// configDirs, then each configDirs one. Where to look for a session's transcript.
+export function knownConfigDirs(env: NodeJS.ProcessEnv = process.env, config: BinderConfig = binderConfig()): string[] {
+  const rules = folderRules(config);
+  const outside = setForAFolder(env, rules) ? join(homedir(), '.claude') : configDir(env);
+  return [...new Set([outside, ...rules.map(([, dir]) => dir)])];
+}
+
 // The environment for the claude child: the user's own, minus the NODE_ENV
-// binder set for itself. Without CLAUDE_CONFIG_DIR, the first configDirs folder
-// holding cwd picks one, for launches that skip the shell hook that would set
-// it (binder serve under launchd, for one).
+// binder set for itself. The first configDirs folder holding cwd picks the
+// config dir (the account), whatever binder inherited: one binder hosts
+// sessions in many folders, so the CLAUDE_CONFIG_DIR of the shell that started
+// it says nothing about this one. Outside every configDirs folder the
+// inherited one stays, unless it was set for a configDirs folder.
 export function childEnv(cwd: string, inherited: NodeJS.ProcessEnv = process.env, config: BinderConfig = binderConfig()): NodeJS.ProcessEnv {
   // Headless Claude Code keeps file checkpoints (for /rewind) only when asked.
   // It also leaves the Artifact tool off (live pages on claude.ai) unless
@@ -51,10 +69,12 @@ export function childEnv(cwd: string, inherited: NodeJS.ProcessEnv = process.env
     delete env.NODE_ENV;
     delete env.BINDER_SET_NODE_ENV;
   }
-  if (env.CLAUDE_CONFIG_DIR) return env;
-  for (const [folder, dir] of Object.entries(config.configDirs ?? {})) {
-    const root = expandHome(folder);
-    if (cwd === root || cwd.startsWith(root + '/')) return { ...env, CLAUDE_CONFIG_DIR: expandHome(dir) };
-  }
+  const rules = folderRules(config);
+  const rule = rules.find(([root]) => cwd === root || cwd.startsWith(root + '/'));
+  // Claude Code's own default is reached by leaving CLAUDE_CONFIG_DIR unset:
+  // set, even to ~/.claude, it reads another login (a keychain entry named
+  // after the dir) and another .claude.json.
+  if (rule && rule[1] !== join(homedir(), '.claude')) env.CLAUDE_CONFIG_DIR = rule[1];
+  else if (rule || setForAFolder(env, rules)) delete env.CLAUDE_CONFIG_DIR;
   return env;
 }

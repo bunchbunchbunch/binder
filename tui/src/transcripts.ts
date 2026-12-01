@@ -1,6 +1,6 @@
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { ClaudeEvent } from './events.js';
 import { initialState, reduce, type State } from './store.js';
 
@@ -144,6 +144,30 @@ export function findTranscript(configDir: string, sessionId: string): string | u
     }
   } catch {
     // no projects yet
+  }
+  return undefined;
+}
+
+// A session's transcript in configDir, copied there first from the first of
+// `others` that has it when configDir does not: a session that ran under
+// another account (a CLAUDE_CONFIG_DIR binder inherited) keeps its history
+// when it resumes under the one its folder uses. Its subagent transcripts and
+// file checkpoints (for /rewind) come too. The original stays where it was.
+export function adoptTranscript(configDir: string, sessionId: string, others: string[]): string | undefined {
+  const found = findTranscript(configDir, sessionId);
+  if (found) return found;
+  for (const other of others.filter((d) => d !== configDir)) {
+    const src = findTranscript(other, sessionId);
+    if (!src) continue;
+    const project = join(configDir, 'projects', basename(dirname(src)));
+    mkdirSync(project, { recursive: true, mode: 0o700 });
+    const sidecar = join(dirname(src), sessionId);
+    if (existsSync(sidecar)) cpSync(sidecar, join(project, sessionId), { recursive: true });
+    const history = join(other, 'file-history', sessionId);
+    if (existsSync(history)) cpSync(history, join(configDir, 'file-history', sessionId), { recursive: true });
+    // The transcript last, so a copy cut short is not found and is tried again.
+    copyFileSync(src, join(project, `${sessionId}.jsonl`));
+    return join(project, `${sessionId}.jsonl`);
   }
   return undefined;
 }

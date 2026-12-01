@@ -87,3 +87,46 @@ describe('Session resuming a session Claude Code has no transcript for', () => {
     }
   });
 });
+
+describe('Session resuming under another account than it last ran in', () => {
+  // It ran under one config dir (an inherited CLAUDE_CONFIG_DIR); its folder
+  // now maps to another. Resuming there must keep its history, not start fresh.
+  it('copies the transcript, subagents and checkpoints over, then resumes it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'binder-state-'));
+    const argsOut = join(dir, 'args.json');
+    const main = join(dir, 'claude');
+    const work = join(dir, 'claude-work');
+    const cwd = join(dir, 'w', 'repo');
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ configDirs: { [join(dir, 'w')]: work } }));
+    const id = '00000000-0000-4000-8000-0000000000f3';
+    const configBefore = process.env.BINDER_CONFIG;
+    const project = join(main, 'projects', 'some-project');
+    mkdirSync(join(project, id, 'subagents'), { recursive: true });
+    writeFileSync(join(project, `${id}.jsonl`), '{"type":"user"}\n');
+    writeFileSync(join(project, id, 'subagents', 'agent-1.jsonl'), '{}\n');
+    mkdirSync(join(main, 'file-history', id), { recursive: true });
+    writeFileSync(join(main, 'file-history', id, 'snap@v1'), 'before');
+    Object.assign(process.env, { BINDER_STATE_DIR: dir, CLAUDE_CONFIG_DIR: main, BINDER_CONFIG: join(dir, 'config.json'), BINDER_FAKE_FIXTURE: join(FIXTURES, 'two-turns-stdin.jsonl'), BINDER_FAKE_ARGS_OUT: argsOut });
+    try {
+      const session = new Session({ sessionId: id, resume: true, cwd, passthrough: [], bin: FAKE_BIN });
+      session.start();
+      for (let waited = 0; !existsSync(argsOut); waited += 20) {
+        if (waited > 5000) throw new Error('claude did not start');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await session.close();
+      const args: string[] = JSON.parse(readFileSync(argsOut, 'utf8'));
+      expect(args[args.indexOf('--resume') + 1]).toBe(id);
+      const moved = join(work, 'projects', 'some-project');
+      expect(readFileSync(join(moved, `${id}.jsonl`), 'utf8')).toBe('{"type":"user"}\n');
+      expect(existsSync(join(moved, id, 'subagents', 'agent-1.jsonl'))).toBe(true);
+      expect(readFileSync(join(work, 'file-history', id, 'snap@v1'), 'utf8')).toBe('before');
+      expect(existsSync(join(project, `${id}.jsonl`))).toBe(true); // a copy: the original stays
+    } finally {
+      delete process.env.CLAUDE_CONFIG_DIR;
+      process.env.BINDER_CONFIG = configBefore;
+      delete process.env.BINDER_FAKE_ARGS_OUT;
+    }
+  });
+});

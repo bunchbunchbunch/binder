@@ -78,9 +78,14 @@ elsewhere). `/settings` shows and changes them, or edit the file:
 
 - `permissionMode` is passed to claude as `--permission-mode`, unless you pass one after `--`.
 - `configDirs` maps folders to a Claude Code config dir, for example a second account for
-  work repos: claude run inside `~/work` gets `CLAUDE_CONFIG_DIR=~/.claude-work`. It applies
-  only when `CLAUDE_CONFIG_DIR` is not set already, so a shell hook that sets it still wins;
-  it covers launches that skip your shell, such as `binder serve` under launchd.
+  work repos: claude run inside `~/work` gets `CLAUDE_CONFIG_DIR=~/.claude-work`. It wins
+  over a `CLAUDE_CONFIG_DIR` binder inherited, since one binder (or the Mac app) hosts
+  sessions in many folders and the shell it started from only knew its own. Outside every
+  `configDirs` folder an inherited one stays, unless it is one `configDirs` gives a folder
+  (a shell hook set it there), so starting binder in `~/work` does not move other folders'
+  sessions to the work account. A folder mapped to `~/.claude` gets Claude Code's default,
+  with `CLAUDE_CONFIG_DIR` unset. A session resumed under another account than it last ran
+  in brings its transcript over from the old config dir (a copy) and keeps its history.
 - `stickyPrompt` keeps the prompt in view: once sent, it sits at the top of the tab, under
   the tab bar, and the response scrolls below it. A longer prompt shows its first 3 lines and
   `+N lines · Home`; `Home` shows it whole until you scroll. In a tab with follow-ups it is the
