@@ -4,7 +4,8 @@ import { onLines } from './lines';
 
 // A computer's open sessions as they change: `binder sessions --watch` there
 // (bindertui's docs/session-registry.md), started again when it ends. A binder
-// from before the registry refuses the flag: `emit(null)` says so, once.
+// from before the registry cannot say: it refuses the flag, or ignores it,
+// prints every session and exits. `emit(null)` says so, once.
 
 const RETRY_MS = 5000;
 
@@ -46,13 +47,17 @@ export class OpenWatch {
           } catch {
             return;
           }
-          if (Array.isArray(rows)) this.say(rows as SessionRow[]);
-          else if (/^Unknown: binder sessions/.test(String((rows as { error?: unknown } | null)?.error ?? ''))) unsupported = true;
+          // Rows with no `open` are an older binder's whole list, not the open set.
+          if (Array.isArray(rows)) {
+            if ((rows as SessionRow[]).some((r) => r.open === undefined)) unsupported = true;
+            else if (!unsupported) this.say(rows as SessionRow[]);
+          } else if (/^Unknown: binder sessions/.test(String((rows as { error?: unknown } | null)?.error ?? ''))) unsupported = true;
         });
-        child.on('close', () => {
+        child.on('close', (code) => {
           if (this.child === child) this.child = null;
           if (this.stopped) return;
-          if (unsupported) return this.say(null);
+          // A watcher never ends by itself: one that exits cleanly was an older binder printing its list.
+          if (unsupported || code === 0) return this.say(null);
           this.again();
         });
       },

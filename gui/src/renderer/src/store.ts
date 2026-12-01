@@ -409,6 +409,8 @@ function syncOpen(computer: string): void {
 if (!windowSession) {
   window.binder.onOpenSessions((computer, rows) => {
     openSets.set(computer, rows);
+    // Its binder cannot say what is open: only the sessions attached here keep a row.
+    if (!rows) forget(state.conns.filter((c) => c.status === 'unattached' && (c.computer ?? '') === computer).map((c) => c.id));
     syncOpen(computer);
   });
   window.binder.onWindowSessions((keys) => {
