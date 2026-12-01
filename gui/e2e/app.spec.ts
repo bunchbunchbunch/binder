@@ -469,6 +469,9 @@ test('a click on a notification for a session closed since leaves the window as 
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { __notes: unknown[] }).__notes.length), { timeout: 30000 }).toBe(1);
   // Close the first session; the other one shows.
   await page.keyboard.press('Meta+1');
+  // Its turn is still running (it waits for the answer), so closing asks first.
+  await page.keyboard.press('Meta+w');
+  await expect(page.locator('.toast')).toHaveText('A turn is running. Close again to stop it and close the session');
   await page.keyboard.press('Meta+w');
   await expect(page.locator('.session')).toHaveCount(1);
   // The click, without the window coming forward on this screen.
@@ -1518,6 +1521,7 @@ test('/window moves the session to a window of its own; it works there, and ⌘W
   await expect(w.locator('.sidebar')).toHaveCount(0);
   // The main window let it go.
   await expect(page.locator('.session')).toHaveCount(0);
+  await expect(page.locator('.session-row')).toHaveCount(0);
   await expect(page.locator('.welcome h1')).toHaveText('Binder');
   // It works in its window.
   await w.locator('.composer textarea').focus();
@@ -1529,6 +1533,8 @@ test('/window moves the session to a window of its own; it works there, and ⌘W
   await w.keyboard.press('Meta+w').catch(() => {});
   await expect.poll(() => app.windows().length).toBe(1);
   await expect(page.locator('.welcome h1')).toHaveText('Binder');
+  // Still open: its row is back in the main window, attached again when selected.
+  await expect(page.locator('.session-row.unattached')).toHaveCount(1, { timeout: 20000 });
 });
 
 // Whether a process is still there.

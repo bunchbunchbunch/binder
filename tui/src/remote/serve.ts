@@ -11,10 +11,12 @@ import { Handshake, Opener, fingerprint, seal, type CipherState } from './noise.
 import { configPath, expandHome, loadConfig, logPathFor, type Device, type RemoteConfig } from './config.js';
 import { lockPath, socketPath, socketSessionIds } from './sockets.js';
 import { insideRoots } from './hostServer.js';
-import { readSessions } from '../sessions.js';
-import { findTranscript, listTranscripts, summarize } from '../transcripts.js';
+import { closeSession, readSessions } from '../sessions.js';
+import { hostRequest } from './hostClient.js';
+import { findTranscript, folderOf, listTranscripts, summarize } from '../transcripts.js';
 import { knownConfigDirs, stateDir } from '../paths.js';
 import { logPath } from '../eventLog.js';
+import type { Agent } from '../session.js';
 
 // `binder serve`: the gateway (docs/remote-protocol.md). Holds one WebSocket to
 // the relay, runs a Noise IK handshake per client, admits only enrolled
@@ -35,8 +37,23 @@ const oneLine = (s: string) => s.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 type HostInfo = { sessionId: string; cwd: string; title: string; running: boolean; pid: number };
-// `archived`: archived out of the lists (only with includeArchived).
-export type SessionRow = { id: string; cwd: string; title: string; live: boolean; running: boolean; lastUsedAt: string; branch?: string; archived?: boolean };
+// `archived`: archived out of the lists (only with includeArchived). `open`: open on
+// every surface (its record says so, or a live host has it). `folder`: what it is
+// grouped under (folderOf). `became`: the id it turned into in place.
+export type SessionRow = {
+  id: string;
+  cwd: string;
+  title: string;
+  live: boolean;
+  running: boolean;
+  lastUsedAt: string;
+  branch?: string;
+  archived?: boolean;
+  open: boolean;
+  agent: Agent;
+  became?: string;
+  folder: string;
+};
 
 /** Asks a host socket what it runs; null when nothing answers. */
 export function hostInfo(sessionId: string, timeoutMs = 1500): Promise<HostInfo | null> {
@@ -84,26 +101,59 @@ function removeStale(sessionId: string): void {
 type ListOptions = {
   // The Claude Code config dirs whose transcripts are listed.
   configDirs?: string[];
-  // Leave out headless runs binder did not start (scripts and hooks that call `claude -p`), as /resume does.
-  interactiveOnly?: boolean;
   // Archived sessions too, marked (the Mac app shows them on request); otherwise they are left out.
   includeArchived?: boolean;
 };
 
-/** Live hosts first, then what /resume would offer, newest first, inside the allowed roots. */
-export async function listSessions(roots: string[] | undefined, { configDirs = knownConfigDirs(), interactiveOnly = false, includeArchived = false }: ListOptions = {}): Promise<SessionRow[]> {
+export type FolderRow = { folder: string; open: number; closed: number; lastUsedAt: string };
+
+/** The folders `rows` are grouped under, most recently used first (archived sessions left out). */
+export function folderRows(rows: SessionRow[]): FolderRow[] {
+  const folders = new Map<string, FolderRow>();
+  for (const r of rows) {
+    if (r.archived) continue;
+    const f = folders.get(r.folder) ?? { folder: r.folder, open: 0, closed: 0, lastUsedAt: r.lastUsedAt };
+    if (r.open) f.open++;
+    else f.closed++;
+    if (r.lastUsedAt > f.lastUsedAt) f.lastUsedAt = r.lastUsedAt;
+    folders.set(r.folder, f);
+  }
+  return [...folders.values()].sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt));
+}
+
+/** The sessions grouped under `folder`, open first (archived left out). */
+export function inFolder(rows: SessionRow[], folder: string): SessionRow[] {
+  return rows.filter((r) => !r.archived && r.folder === folder).sort((a, b) => Number(b.open) - Number(a.open));
+}
+
+/** Closes a session everywhere: its live host closes it and exits; with none, only the open flag is cleared. */
+export async function closeAnywhere(sessionId: string, force: boolean): Promise<void> {
+  if (await hostInfo(sessionId)) await hostRequest(sessionId, 'close', { force });
+  else closeSession(sessionId);
+}
+
+/**
+ * Every session, for every surface (/resume's sources, `binder sessions`, the
+ * gateway's list): live hosts first, then newest first, inside the allowed
+ * roots. Headless runs binder did not start (scripts and hooks that call
+ * `claude -p`) are left out. Callers that need a cap apply it.
+ */
+export async function listSessions(roots: string[] | undefined, { configDirs = knownConfigDirs(), includeArchived = false }: ListOptions = {}): Promise<SessionRow[]> {
   const rows = new Map<string, SessionRow>();
+  const folders = new Map<string, string>();
   const transcripts = configDirs
     .flatMap((d) => listTranscripts(d))
-    .filter((t) => !interactiveOnly || !t.entrypoint?.startsWith('sdk') || existsSync(logPath(t.id)))
+    .filter((t) => !t.entrypoint?.startsWith('sdk') || existsSync(logPath(t.id)))
     .sort((a, b) => b.modified - a.modified);
-  for (const t of transcripts.slice(0, 300)) {
-    rows.set(t.id, { id: t.id, cwd: t.cwd, title: oneLine(t.title ?? t.prompt).slice(0, 100), live: false, running: false, lastUsedAt: new Date(t.modified).toISOString(), branch: t.branch });
+  for (const t of transcripts) {
+    if (t.folder !== undefined) folders.set(t.cwd, t.folder);
+    rows.set(t.id, { id: t.id, cwd: t.cwd, title: oneLine(t.title ?? t.prompt).slice(0, 100), live: false, running: false, lastUsedAt: new Date(t.modified).toISOString(), branch: t.branch, open: false, agent: 'claude', folder: '' });
   }
   for (const r of readSessions()) {
     const prev = rows.get(r.id);
     const last = prev && prev.lastUsedAt > r.lastUsedAt ? prev.lastUsedAt : r.lastUsedAt;
-    rows.set(r.id, { id: r.id, cwd: r.cwd, title: oneLine(r.title ?? '').slice(0, 100) || prev?.title || oneLine(r.firstPrompt ?? '').slice(0, 100), live: false, running: false, lastUsedAt: last, branch: prev?.branch });
+    const title = oneLine(r.title ?? '').slice(0, 100) || prev?.title || oneLine(r.firstPrompt ?? '').slice(0, 100);
+    rows.set(r.id, { id: r.id, cwd: r.cwd, title, live: false, running: false, lastUsedAt: last, branch: prev?.branch, open: r.open === true, agent: r.agent ?? 'claude', ...(r.became && { became: r.became }), folder: '' });
   }
   const live = await Promise.all(socketSessionIds().map(async (id) => [id, await hostInfo(id)] as const));
   for (const [id, info] of live) {
@@ -112,14 +162,18 @@ export async function listSessions(roots: string[] | undefined, { configDirs = k
       continue;
     }
     const prev = rows.get(id);
-    rows.set(id, { id, cwd: info.cwd, title: info.title || prev?.title || '', live: true, running: info.running, lastUsedAt: new Date().toISOString(), branch: prev?.branch });
+    rows.set(id, { ...prev, id, cwd: info.cwd, title: info.title || prev?.title || '', live: true, running: info.running, lastUsedAt: new Date().toISOString(), branch: prev?.branch, open: true, agent: prev?.agent ?? 'claude', folder: '' });
   }
+  const folderFor = (cwd: string): string => {
+    let f = folders.get(cwd);
+    if (f === undefined) folders.set(cwd, (f = folderOf(cwd)));
+    return f;
+  };
   const archived = archivedIds();
   return [...rows.values()]
     .filter((r) => r.cwd && insideRoots(r.cwd, roots) && (includeArchived || r.live || !archived.has(r.id)))
-    .map((r) => (archived.has(r.id) ? { ...r, archived: true } : r))
-    .sort((a, b) => Number(b.live) - Number(a.live) || b.lastUsedAt.localeCompare(a.lastUsedAt))
-    .slice(0, 150);
+    .map((r) => ({ ...r, folder: folderFor(r.cwd), ...(archived.has(r.id) && { archived: true }) }))
+    .sort((a, b) => Number(b.live) - Number(a.live) || b.lastUsedAt.localeCompare(a.lastUsedAt));
 }
 
 /**
@@ -142,10 +196,12 @@ export function sessionProcess(sessionId: string): string | undefined {
 }
 
 // Opens a tab in the current iTerm window (or a new window) and runs the command.
+// iTerm by bundle id: it is installed as iTerm.app, and the name "iTerm2" no
+// longer loads its scripting terms, so the script would not compile.
 const ITERM_SCRIPT = `
 on run argv
   set cmd to item 1 of argv
-  tell application "iTerm2"
+  tell application id "com.googlecode.iterm2"
     if (count of windows) is 0 then
       set w to (create window with default profile)
     else
@@ -311,8 +367,24 @@ class Client {
     this.audit(m);
     try {
       switch (m.t) {
-        case 'list':
-          return this.reply(id, { sessions: await listSessions(cfg.roots), roots: cfg.roots });
+        case 'list': {
+          const rows = await listSessions(cfg.roots);
+          if (m.view === 'folders') return this.reply(id, { folders: folderRows(rows), roots: cfg.roots });
+          if (m.view === 'folder') {
+            if (typeof m.folder !== 'string') throw new Error('Bad folder');
+            return this.reply(id, { sessions: inFolder(rows, m.folder), roots: cfg.roots });
+          }
+          return this.reply(id, { sessions: (m.view === 'open' ? rows.filter((r) => r.open) : rows).slice(0, 150), roots: cfg.roots });
+        }
+        case 'close': {
+          // Without a sessionId it is the attached host's own `close` request.
+          if (m.sessionId === undefined) break;
+          if (typeof m.sessionId !== 'string' || !UUID.test(m.sessionId)) throw new Error('Bad session id');
+          // Only a session this client may see.
+          if (!(await listSessions(cfg.roots, { includeArchived: true })).some((r) => r.id === m.sessionId)) throw new Error('No such session');
+          await closeAnywhere(m.sessionId, m.force === true);
+          return this.reply(id, {});
+        }
         case 'attach':
           return await this.attach(id, m.sessionId, cfg);
         case 'open':
@@ -323,10 +395,11 @@ class Client {
         case 'hello':
           throw new Error('Unexpected hello');
         default:
-          if (!this.host) throw new Error('Not attached to a session');
-          // Re-serialized: one JSON line per request, whatever the client sent.
-          this.host.socket.write(JSON.stringify(m) + '\n');
+          break;
       }
+      if (!this.host) throw new Error('Not attached to a session');
+      // Re-serialized: one JSON line per request, whatever the client sent.
+      this.host.socket.write(JSON.stringify(m) + '\n');
     } catch (e) {
       this.fail(id, e);
     }

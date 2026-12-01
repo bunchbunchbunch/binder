@@ -9,7 +9,7 @@ import { setShowImages } from './ui/images.js';
 import { SessionHost } from './host.js';
 import { HostServer } from './remote/hostServer.js';
 import { liveElsewhere } from './remote/sockets.js';
-import { upsertSession } from './sessions.js';
+import { closeSession, upsertSession } from './sessions.js';
 import { binderConfig } from './config.js';
 import { readStatusLineCommand } from './statusline.js';
 import { USAGE, initialStateFor, launchConfigDir, parseArgs, sessionFor, enterWorktree } from './args.js';
@@ -51,15 +51,19 @@ export function main(argv = process.argv.slice(2)): void {
   const session = sessionFor(parsed, cwd);
   const host = new SessionHost(session, initial, cwd, cfg);
   // Remote viewers attach through this socket; without it binder still works locally.
-  const server = new HostServer(host);
-  upsertSession({ id: sessionId, cwd, configDir: cfg, agent: session.agent });
+  // A `close` request has already closed the session.
+  const server = new HostServer(host, { close: () => shutdown(false) });
+  upsertSession({ id: sessionId, cwd, configDir: cfg, agent: session.agent, open: true });
   session.start();
   server.listen().catch(() => {});
 
+  // Quitting, or the terminal tab closing (SIGHUP), closes the session on
+  // every surface; SIGTERM (a logout, a kill) leaves it open.
   let closing = false;
-  const shutdown = () => {
+  const shutdown = (close: boolean) => {
     if (closing) return;
     closing = true;
+    if (close) closeSession(host.sessionId);
     server.close();
     void host.close().finally(() => {
       process.stdout.write(`\nResume with: binder ${sessionId}\n`);
@@ -78,7 +82,7 @@ export function main(argv = process.argv.slice(2)): void {
   setMarkdownStyle(style(process.env.BINDER_MD) ?? style(binderConfig().markdownStyle) ?? 'vivid');
   setShowImages(binderConfig().showImages !== false);
   const app = render(
-    <App host={host} configDir={cfg} statusLineCommand={readStatusLineCommand(cfg)} draft={draft} stickyPrompt={binderConfig().stickyPrompt !== false} statusText={binderConfig().statusText} bell={binderConfig().bell !== false} todoPanel={binderConfig().todoPanel !== false} onQuit={shutdown} />,
+    <App host={host} configDir={cfg} statusLineCommand={readStatusLineCommand(cfg)} draft={draft} stickyPrompt={binderConfig().stickyPrompt !== false} statusText={binderConfig().statusText} bell={binderConfig().bell !== false} todoPanel={binderConfig().todoPanel !== false} onQuit={() => shutdown(true)} />,
     { ...RENDER_OPTIONS, stdin: filterInput(process.stdin, (chunk) => takeFocus(takeMouse(keypadToText(chunk)))) },
   );
   // The wheel scrolls the tab (see mouse.ts), and focus reports say when to
@@ -88,10 +92,10 @@ export function main(argv = process.argv.slice(2)): void {
     process.stdout.write(MOUSE_ON + FOCUS_ON);
     process.on('exit', () => process.stdout.write(MOUSE_OFF + FOCUS_OFF));
   }
-  app.waitUntilExit().then(shutdown);
+  app.waitUntilExit().then(() => shutdown(true));
   // Scheduled tasks run while binder is open (schedule.ts; the Mac app ticks too).
   const ticker = setInterval(() => void import('./schedule.js').then((m) => m.tick()).catch(() => {}), 60_000);
   ticker.unref();
-  process.on('SIGTERM', shutdown);
-  process.on('SIGHUP', shutdown);
+  process.on('SIGTERM', () => shutdown(false));
+  process.on('SIGHUP', () => shutdown(true));
 }

@@ -8,8 +8,14 @@ import type { HostMessage } from './wire';
  * A row of `binder sessions`: live hosts first, then what /resume offers.
  * `computer`: where it runs, a name from config.json's `computers`; absent for this Mac.
  */
-// `archived`: archived out of the lists; ⌘K shows these on request.
-export type SessionRow = { id: string; cwd: string; title: string; live: boolean; running: boolean; lastUsedAt: string; branch?: string; computer?: string; archived?: boolean };
+// `archived`: archived out of the lists; ⌘K shows these on request. The registry's
+// fields (bindertui's docs/session-registry.md; a binder from before it leaves them out):
+// `open`: open on every surface until closed on any; `agent`; `folder`: what it is
+// grouped under (a git worktree counts under its main repo).
+export type SessionRow = { id: string; cwd: string; title: string; live: boolean; running: boolean; lastUsedAt: string; branch?: string; computer?: string; archived?: boolean; open?: boolean; agent?: 'claude' | 'codex'; folder?: string };
+
+/** Whether a row's session is open (a binder from before the registry: while its host lives). */
+export const rowOpen = (r: SessionRow): boolean => r.open ?? r.live;
 
 /** A session whose prompts or replies hold the searched text, with the text around it. */
 export type SessionHit = { id: string; snippet: string; computer?: string };
@@ -156,6 +162,18 @@ export type BinderApi = {
   /** A session request (docs/remote-protocol.md section 3); rejects with the host's error message. */
   request(conn: string, t: string, fields?: Record<string, unknown>): Promise<Record<string, unknown>>;
   close(conn: string): Promise<void>;
+  /** Closes a session on every surface (`binder sessions --close`): its host ends. A running turn refuses unless `force`. */
+  closeSession(sessionId: string, force: boolean, computer?: string): Promise<void>;
+  /**
+   * Follows the open sessions of this Mac and of `computers` (`binder sessions
+   * --watch` on each); the earlier call's others stop. `cb` of onOpenSessions
+   * gets a computer's ('' is this Mac) open rows whenever they change, or null
+   * when its binder cannot say (one from before the registry).
+   */
+  watchOpen(computers: string[]): Promise<void>;
+  onOpenSessions(cb: (computer: string, rows: SessionRow[] | null) => void): () => void;
+  /** The sessions shown in windows of their own (/window), as "computer:sessionId", whenever they change. */
+  onWindowSessions(cb: (keys: string[]) => void): () => void;
   /** Opens a window of its own for one session (it attaches there as another viewer). */
   newWindow(ref: SessionRef): Promise<void>;
   onMessage(cb: (conn: string, msg: HostMessage) => void): () => void;

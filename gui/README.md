@@ -47,8 +47,12 @@ the build stops and says so instead of producing an app macOS would treat as new
 
 ## Layout
 
-- **Sidebar:** the panes, if config.json has any, and the sessions open in the app (`⌘1` to
-  `⌘9`, panes first). `⌘K` finds the rest. A session's row shows its status (⏳ working,
+- **Sidebar:** the panes, if config.json has any, and the open sessions (`⌘1` to
+  `⌘9`, panes first). Open is one fact shared by every surface (the TUI's
+  `docs/session-registry.md`): a session started in a terminal, on the phone or by another
+  program shows here too, dimmed until you select it (then it attaches, starting its host if
+  that had exited), and one closed anywhere leaves the list. A Codex session's row says so.
+  `⌘K` finds the rest. A session's row shows its status (⏳ working,
   ❓ waiting for you, 🐝 background tasks, ✅ done since you last looked, ⚠️ stopped), how long
   its turn has run, its name (or first prompt) and its folder, unless config.json's `sidebar` says
   otherwise (see [Sidebar text](#sidebar-text)). Below them: New session (`⌘N`) and Help
@@ -134,8 +138,8 @@ the build stops and says so instead of producing an app macOS would treat as new
 - **Two at once:** `⌘\` shows two sessions side by side: the active one and the next. A click
   in either half (or `⌘1-9`) gives it the keyboard, marked by a blue line on top; a session
   picked from the sidebar takes the place of the half that had the keyboard; `⌘\` again shows
-  one. `/window` moves the session to a window of its own (no sidebar; `⌘W` closes it and its
-  session terminal, and the session's binder keeps running until idle). If that binder ends, the window stays open with
+  one. `/window` moves the session to a window of its own (no sidebar; `⌘W` closes the window and its
+  session terminal, and the session, still open, goes back to the main window's sidebar). If that binder ends, the window stays open with
   "The session ended. ⌃R reopens it."; `/exit` closes it. A session's window has no claude.ai
   pane (its links open in the browser) or simulator, and `⌘N` there says new sessions open
   from the main window. `"splitView": false` turns both off.
@@ -203,8 +207,9 @@ the build stops and says so instead of producing an app macOS would treat as new
   question, background task or bash command, no panel open, and nothing typed in the prompt
   of the session on screen. The session resumes with its tabs, permission mode and fast mode.
   `"restartOnUpdate": false` in config.json turns this off.
-- Open sessions come back on the next launch: live ones reattach, and the one on screen is
-  resumed if its host had exited. A session that cannot start says why in its host's own words
+- Open sessions come back on the next launch, in the order they had: live ones reattach, the
+  one on screen is resumed if its host had exited, and the rest attach when you select them.
+  A session stays open until it is closed, whatever became of its host. A session that cannot start says why in its host's own words
   (`Could not open the session. Not in a git repo: …`).
 - Outside the window: the Dock icon shows how many sessions are waiting for an answer and
   bounces when a question arrives while you are in another app. A question, or a turn that
@@ -254,11 +259,11 @@ Added for the sidebar:
 | Key | Action |
 |-----|--------|
 | `⌘N` or `⌘T` | new session: pick a recent folder, type a path, or `⌘O` to choose one in Finder. `⌥⏎` starts it in a new git worktree of the folder's repo (config.json `worktrees`, see the TUI's README); archiving the session in `⌘K` removes the worktree and its branch, but keeps a worktree with changes not committed (and its branch), a branch not merged, and both while the session is open |
-| `⌘K` | open a session: search every session (`Ctrl+A` all projects, `Ctrl+W` this repo's worktrees, `Ctrl+B` this branch). Three characters or more also search what was said in each, on every computer, and show the matching text. `⌃X` archives the highlighted session out of the list; `⌃D` shows the archived ones, where `⌃X` brings one back |
+| `⌘K` | open a session: search every session (`Ctrl+A` all projects, `Ctrl+W` this repo's worktrees, `Ctrl+B` this branch). Three characters or more also search what was said in each, on every computer, and show the matching text. `⌃F` browses by folder: the folders sessions ran in (a git worktree counts under its main repo), then one folder's sessions, open ones first, where `⌃N` starts a new session in that folder. `⌃X` archives the highlighted session out of the list; `⌃D` shows the archived ones, where `⌃X` brings one back |
 | `⌘P` | find a file in the session folder by part of its name or path, and open it in the file pane (`/open`) |
 | `⌘\` | two sessions side by side, or one again (see Two at once) |
 | `⌘1` to `⌘9`, `⌘⇧[` / `⌘⇧]` | switch between panes and open sessions |
-| `⌘W` | close the session in the app (its host keeps running until idle) |
+| `⌘W` | close the session: here and on every other surface that shows it, and its host ends. While a turn runs it asks first: `⌘W` again within a few seconds stops the turn and closes. `⌘K` opens a closed session again |
 | `⌘,` | settings: binder's `config.json` (also Binder > Settings… and `/settings`) |
 | `⌘/` | the guide: why the app works the way it does, then every key (also Help > Binder Guide) |
 | `⌃⌘S` | hide or show the sidebar |
@@ -368,9 +373,9 @@ printf '%s\n' '{"t":"close","sessionId":"<uuid>","show":"Todos"}' | nc -U "$BIND
   `⌘K` does. `"resume": true` resumes `sessionId`; without it, a new session starts under that
   id. `draft` goes in the prompt, unsent, and `args` are flags for claude (binder's
   `-- <claude args>`), for a session this starts.
-- `close` lets the session go from the app, as `⌘W` does; its host keeps running until idle.
-  If the session was on screen, pane `show` takes its place. `closed` says whether the app had
-  it open.
+- `close` closes the session, as `⌘W` does: on every surface, and its host ends. A session
+  whose turn is running is left alone (`{"ok": false, "error": ...}`). If the session was on
+  screen, pane `show` takes its place. `closed` says whether the app had a row for it.
 - A bad request gets `{"ok":false,"error":"..."}`.
 
 So a task list in a pane can open a session for a task, and a skill in that session can close
@@ -436,7 +441,9 @@ config.json, each anything `ssh` takes (a `Host` in `~/.ssh/config`, or `user@ho
 { "computers": ["mini"] }
 ```
 
-That computer's sessions show in the sidebar and `⌘K` with its name beside them. `⌘N` offers a
+That computer's open sessions show in the sidebar, and all of its sessions in `⌘K`, with its
+name beside them (a binder there from before the session registry shows only the ones opened
+from this app). `⌘N` offers a
 typed folder on each computer that has it (`Start in ~/code/app on mini`), and a recent folder
 starts where its sessions ran. Changes made in Settings apply at once; restart the app after
 editing the file by hand.

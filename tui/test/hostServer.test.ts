@@ -207,7 +207,8 @@ describe('host server', () => {
     expect(q.plan).toMatch(/^# Add hello\.txt/);
     expect(q.questions[0].options.map((o) => o.label)).toEqual(['Yes, and use auto mode', 'Yes, and auto-accept edits', 'Yes, and manually approve edits', 'No, keep planning']);
     await v.request('answer', { requestId: q.requestId, answers: { 'Ready to code?': 'Yes, and use auto mode' } });
-    await until(() => existsSync(answersOut));
+    // Written, not just created.
+    await until(() => existsSync(answersOut) && readFileSync(answersOut, 'utf8').trim().endsWith('}'));
     expect(JSON.parse(readFileSync(answersOut, 'utf8')).response.response.updatedPermissions).toEqual([{ type: 'setMode', mode: 'auto', destination: 'session' }]);
   });
 

@@ -103,6 +103,17 @@ export class Remote {
     return (JSON.parse(out || '{}') as { message?: string }).message ?? (on ? 'Archived' : 'Unarchived');
   }
 
+  async close(id: string, force: boolean): Promise<void> {
+    const { command } = await this.locate();
+    await this.exec(await this.withPath(`exec ${sh([...command, 'sessions', '--close', id, ...(force ? ['--force'] : [])])}`));
+  }
+
+  /** ssh running `binder sessions --watch` there. */
+  async watch(): Promise<ChildProcess> {
+    const { command } = await this.locate();
+    return spawn(this.ssh, this.sshArgs(await this.withPath(`exec ${sh([...command, 'sessions', '--watch'])}`)), { stdio: ['ignore', 'pipe', 'pipe'] });
+  }
+
   async sessions(): Promise<SessionList> {
     const { home, command } = await this.locate();
     const rows: SessionRow[] = JSON.parse(await this.exec(await this.withPath(`exec ${sh([...command, 'sessions'])}`)));

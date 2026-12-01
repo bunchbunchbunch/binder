@@ -26,6 +26,8 @@ export type SessionFacts = {
   title: string;
   // Its host went away or claude exited.
   problem: boolean;
+  // A turn runs in a session not attached here (the open-sessions feed says so).
+  running?: boolean;
   // A turn finished while you were elsewhere, and you have not looked since.
   unseen: boolean;
   // When the running turn started, and how long the last one took.
@@ -43,7 +45,7 @@ export function sessionStatus(f: SessionFacts): Status {
   const s = f.state;
   if (f.problem) return 'stopped';
   if (s?.question) return 'waiting';
-  if (s && s.running !== null) return 'working';
+  if ((s && s.running !== null) || f.running) return 'working';
   if (s?.backgroundTasks?.length) return 'background';
   return f.unseen ? 'done' : '';
 }

@@ -7,7 +7,7 @@ import type { AgentSession, PermissionRequest, SwitchOptions } from './session.j
 import type { ClaudeEvent } from './events.js';
 import type { ImageAttachment } from './claudeProcess.js';
 import { firstPrompt, initialState as emptyState, nextToSend, reduce, type Action, type QueuedPrompt, type Question, type State } from './store.js';
-import { codexSessions, upsertSession } from './sessions.js';
+import { closeSession, codexSessions, upsertSession } from './sessions.js';
 import { appendLocal, logPath, replay } from './eventLog.js';
 import { CODEX_UNSUPPORTED, mergeCommands, type SlashCommand } from './slashCommands.js';
 import { runBash } from './bash.js';
@@ -506,7 +506,9 @@ export class SessionHost extends EventEmitter<HostEvents> {
   }
 
   // /clear, /resume, /fork: the child moves to another session and `next`'s tabs replace these.
-  private switchSession(id: string, opts: SwitchOptions, next: State): void {
+  // The old session closes; `became` records that it turned into the new one in place (/clear, /fork).
+  private switchSession(id: string, opts: SwitchOptions, next: State, became = false): void {
+    const from = this.sessionId;
     const pid = liveElsewhere(id);
     if (pid) throw new Error(`Session ${id.slice(0, 8)} is open in another binder (pid ${pid})`);
     this.flush();
@@ -518,7 +520,8 @@ export class SessionHost extends EventEmitter<HostEvents> {
     this.dispatch({ type: 'reset', state: next });
     // The new child starts in the session's folder, wherever the old one had moved to.
     if (this.session.cwd !== this.dir) this.moveTo(this.session.cwd);
-    upsertSession({ id, cwd: this.session.cwd, configDir: this.configDir, agent: this.session.agent });
+    upsertSession({ id, cwd: this.session.cwd, configDir: this.configDir, agent: this.session.agent, open: true });
+    closeSession(from, became ? id : undefined);
     this.emit('session', id);
   }
 
@@ -526,7 +529,7 @@ export class SessionHost extends EventEmitter<HostEvents> {
     this.requireIdle('/clear');
     const previous = this.sessionId;
     const id = randomUUID();
-    this.switchSession(id, { resume: false }, emptyState(id));
+    this.switchSession(id, { resume: false }, emptyState(id), true);
     return `New session. /resume ${previous.slice(0, 8)} brings the previous one back.`;
   }
 
@@ -552,7 +555,7 @@ export class SessionHost extends EventEmitter<HostEvents> {
     const from = this.sessionId;
     const id = randomUUID();
     if (existsSync(logPath(from))) copyFileSync(logPath(from), logPath(id));
-    this.switchSession(id, { resume: true, fork: true }, existsSync(logPath(id)) ? replay(id) : { ...s, sessionId: id });
+    this.switchSession(id, { resume: true, fork: true }, existsSync(logPath(id)) ? replay(id) : { ...s, sessionId: id }, true);
     upsertSession({ id, cwd: this.session.cwd, configDir: this.configDir, firstPrompt: firstPrompt(s.tabs[0]) });
     if (title) this.session.request('rename_session', { title, source: 'host' }).catch(() => {});
     return `Forked into ${id.slice(0, 8)}. /resume ${from.slice(0, 8)} goes back to the original.`;
@@ -772,6 +775,12 @@ export class SessionHost extends EventEmitter<HostEvents> {
     this.session.respawn();
     // Queued prompts go to the new child.
     this.dispatch({ type: 'child_restarted' });
+  }
+
+  /** The `close` request: closes the session everywhere (not mid-turn unless forced); the caller then ends the host. */
+  markClosed(force: boolean): void {
+    if (!force) this.requireIdle('closing the session');
+    closeSession(this.sessionId);
   }
 
   async close(): Promise<void> {

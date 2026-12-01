@@ -10,7 +10,8 @@ import { openExternal, copyText } from '../openUrl.js';
 import { sessionArtifacts } from '../artifacts.js';
 import { currentBranch, listTranscripts, worktreePaths, type SessionSummary } from '../transcripts.js';
 import { logPath } from '../eventLog.js';
-import { codexSessions } from '../sessions.js';
+import { codexSessions, readSessions } from '../sessions.js';
+import { liveElsewhere } from '../remote/sockets.js';
 import { binderConfig, configPath, readConfig, saveConfig, type BinderConfig } from '../config.js';
 import { completePath } from '../complete.js';
 import { expandHome } from '../paths.js';
@@ -781,9 +782,12 @@ export function ArtifactsPanel({ flash, close, tabs }: Common & { tabs: Tab[] })
   );
 }
 
-type Scope = 'folder' | 'worktrees' | 'branch' | 'all';
+// 'open' and 'folders' are the registry's views (docs/session-registry.md).
+type Scope = 'folder' | 'worktrees' | 'branch' | 'all' | 'open' | 'folders';
 
-const SCOPE_TITLE: Record<Scope, string> = { folder: 'this folder', worktrees: "this repo's worktrees", branch: 'this branch', all: 'all projects' };
+const SCOPE_TITLE: Record<Scope, string> = { folder: 'this folder', worktrees: "this repo's worktrees", branch: 'this branch', all: 'all projects', open: 'open sessions', folders: 'folders' };
+
+const tilde = (p: string) => p.replace(process.env.HOME ?? '\u0000', '~');
 
 function ago(ms: number): string {
   const m = Math.round((Date.now() - ms) / 60000);
@@ -806,6 +810,14 @@ export function ResumePanel({ session, flash, close, cwd, configDir, currentId, 
   const trees = useMemo(() => worktreePaths(cwd), [cwd]);
   const branch = useMemo(() => currentBranch(cwd), [cwd]);
   const [scope, setScope] = useState<Scope>('folder');
+  // The folder picked in the folders view; null lists the folders.
+  const [picked, setPicked] = useState<string | null>(null);
+  // Open on any surface: the registry says so, or a live binder has it.
+  const openIds = useMemo(() => {
+    const open = new Set(readSessions().filter((r) => r.open).map((r) => r.id));
+    return new Set(all.filter((s) => open.has(s.id) || liveElsewhere(s.id) !== undefined).map((s) => s.id));
+  }, [all]);
+  const folderFor = (s: SessionSummary) => s.folder ?? s.cwd;
   const [query, setQuery] = useState('');
   // Archived sessions stay out of the list until Ctrl+D shows them (and only them).
   const [archived, setArchivedIds] = useState(() => archivedIds());
@@ -819,9 +831,11 @@ export function ResumePanel({ session, flash, close, cwd, configDir, currentId, 
         if (scope === 'folder' && s.cwd !== cwd) return false;
         if (scope === 'worktrees' && !trees.includes(s.cwd)) return false;
         if (scope === 'branch' && (!branch || s.branch !== branch || !trees.includes(s.cwd))) return false;
+        if (scope === 'open' && !openIds.has(s.id)) return false;
+        if (scope === 'folders' && picked !== null && folderFor(s) !== picked) return false;
         return true;
       }),
-    [all, scope, cwd, trees, branch, archived, showArchived],
+    [all, scope, cwd, trees, branch, archived, showArchived, openIds, picked],
   );
   useEffect(() => {
     const q = query.trim();
@@ -840,34 +854,59 @@ export function ResumePanel({ session, flash, close, cwd, configDir, currentId, 
     const said = hits?.query === query.trim() ? hits.found : null;
     return inScope.filter((s) => !q || `${s.title ?? ''} ${s.prompt} ${s.cwd} ${s.branch ?? ''} ${s.id}`.toLowerCase().includes(q) || said?.has(s.id));
   }, [inScope, query, hits]);
-  const items: PickerItem[] = shown.slice(0, 500).map((s) => {
-    const snippet = hits?.found.get(s.id);
-    return {
-      key: s.id,
-      label: (s.title ?? s.prompt.split('\n')[0]).slice(0, 70),
-      description: snippet ?? [ago(s.modified), s.branch, scope === 'folder' ? undefined : s.cwd.replace(process.env.HOME ?? '\u0000', '~')].filter(Boolean).join(' · '),
-    };
-  });
-  const toggle = (s: Scope) => setScope(scope === s ? 'folder' : s);
+  // The folders view lists folders first, most recent first, then the picked one's sessions, open first.
+  const listingFolders = scope === 'folders' && picked === null;
+  const folders = useMemo(() => {
+    const out = new Map<string, { open: number; closed: number; modified: number }>();
+    for (const s of shown) {
+      const f = out.get(folderFor(s)) ?? { open: 0, closed: 0, modified: 0 };
+      if (openIds.has(s.id)) f.open++;
+      else f.closed++;
+      f.modified = Math.max(f.modified, s.modified);
+      out.set(folderFor(s), f);
+    }
+    return [...out].sort((a, b) => b[1].modified - a[1].modified);
+  }, [shown, openIds]);
+  const ordered = scope === 'folders' ? [...shown].sort((a, b) => Number(openIds.has(b.id)) - Number(openIds.has(a.id))) : shown;
+  const items: PickerItem[] = listingFolders
+    ? folders.slice(0, 500).map(([folder, f]) => ({ key: folder, label: tilde(folder), description: [f.open ? `${f.open} open` : undefined, f.closed ? `${f.closed} closed` : undefined, ago(f.modified)].filter(Boolean).join(' · ') }))
+    : ordered.slice(0, 500).map((s) => {
+        const snippet = hits?.found.get(s.id);
+        return {
+          key: s.id,
+          label: (s.title ?? s.prompt.split('\n')[0]).slice(0, 70),
+          description: snippet ?? [scope !== 'open' && openIds.has(s.id) ? 'open' : undefined, ago(s.modified), s.branch, scope === 'folder' ? undefined : tilde(s.cwd)].filter(Boolean).join(' · '),
+        };
+      });
+  const toggle = (s: Scope) => {
+    setPicked(null);
+    setScope(scope === s ? 'folder' : s);
+  };
   const searching = query.trim().length >= 3 && hits?.query !== query.trim();
   return (
     <Picker
-      key={`${scope}:${showArchived}`}
-      title={`${showArchived ? 'Archived sessions' : 'Resume a session'}: ${SCOPE_TITLE[scope]}${scope === 'branch' && branch ? ` (${branch})` : ''}`}
+      key={`${scope}:${picked ?? ''}:${showArchived}`}
+      title={`${showArchived ? 'Archived sessions' : 'Resume a session'}: ${picked !== null ? tilde(picked) : SCOPE_TITLE[scope]}${scope === 'branch' && branch ? ` (${branch})` : ''}`}
       subtitle={searching ? 'searching what was said…' : undefined}
       items={items}
       search={{ query, onChange: setQuery }}
-      onSelect={(i) => onResume(shown.find((s) => s.id === i.key)!)}
-      onCancel={close}
-      empty={query ? 'no session matches' : showArchived ? 'no archived sessions here' : 'no other sessions here'}
-      hint={`↑↓ move · enter resumes · ctrl+x ${showArchived ? 'unarchives' : 'archives'} · ctrl+d ${showArchived ? 'back' : 'archived'} · ctrl+a all projects · ctrl+w worktrees · ctrl+b this branch · esc closes`}
+      onSelect={(i) => {
+        if (!listingFolders) return onResume(shown.find((s) => s.id === i.key)!);
+        setQuery('');
+        setPicked(i.key);
+      }}
+      onCancel={() => (picked !== null ? setPicked(null) : close())}
+      empty={query ? 'no session matches' : showArchived ? 'no archived sessions here' : scope === 'open' ? 'no other open sessions' : 'no other sessions here'}
+      hint={`↑↓ move · enter ${listingFolders ? 'opens the folder' : 'resumes'} · ctrl+x ${showArchived ? 'unarchives' : 'archives'} · ctrl+d ${showArchived ? 'back' : 'archived'} · ctrl+a all projects · ctrl+w worktrees · ctrl+b this branch · ctrl+o open · ctrl+f folders · esc ${picked !== null ? 'back' : 'closes'}`}
       onKey={(input, key, item) => {
         if (!key.ctrl) return false;
         if (input === 'a') return toggle('all'), true;
         if (input === 'w') return toggle('worktrees'), true;
         if (input === 'b') return toggle('branch'), true;
+        if (input === 'o') return toggle('open'), true;
+        if (input === 'f') return toggle('folders'), true;
         if (input === 'd') return setShowArchived(!showArchived), true;
-        if (input === 'x' && item) {
+        if (input === 'x' && item && !listingFolders) {
           // Archiving also removes the worktree binder made for it, when nothing would be lost.
           const said = archiveSession(item.key, !showArchived);
           setArchivedIds(archivedIds());

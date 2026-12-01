@@ -81,8 +81,9 @@ function images(v: unknown): ImageAttachment[] {
 
 // What only a headless `binder host` can do: `restart` ends the process so a
 // viewer can start the session again on binder's newer code. A host inside the
-// terminal app passes nothing, and refuses.
-export type HostServerOptions = { restart?: () => void };
+// terminal app passes nothing, and refuses. `close` ends the process after the
+// `close` request has closed the session; both kinds of host pass it.
+export type HostServerOptions = { restart?: () => void; close?: () => void };
 
 export class HostServer {
   private server: Server | null = null;
@@ -469,6 +470,15 @@ export class HostServer {
         this.quiet = true;
         // After this reply is written.
         setImmediate(restart);
+        return;
+      }
+      case 'close': {
+        const close = this.opts.close;
+        if (!close) throw new Error('This host cannot be closed from here');
+        host.markClosed(m.force === true);
+        this.quiet = true;
+        // After this reply is written.
+        setImmediate(close);
         return;
       }
       default:

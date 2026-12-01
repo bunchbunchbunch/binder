@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
@@ -272,6 +272,16 @@ export async function scheduleCommand(b: Binder, args: string[]): Promise<unknow
 export async function archiveSession(b: Binder, id: string, on: boolean): Promise<string> {
   const out = await run(...binderArgs(b, 'sessions', on ? '--archive' : '--unarchive', id), { env: b.env, timeout: 30000 });
   return (JSON.parse(out || '{}') as { message?: string }).message ?? (on ? 'Archived' : 'Unarchived');
+}
+
+/** Closes a session on every surface: its live host closes it and ends; a running turn refuses unless `force`. */
+export async function closeSession(b: Binder, id: string, force: boolean): Promise<void> {
+  await run(...binderArgs(b, 'sessions', '--close', id, ...(force ? ['--force'] : [])), { env: b.env, timeout: 30000 });
+}
+
+/** `binder sessions --watch`: prints the open sessions as a JSON line whenever they change. */
+export function watchSessions(b: Binder): ChildProcess {
+  return spawn(b.command[0], [...b.command.slice(1), 'sessions', '--watch'], { env: b.env, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 export async function listSessions(b: Binder): Promise<SessionRow[]> {

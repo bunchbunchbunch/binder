@@ -162,11 +162,27 @@ describe('gateway end to end', () => {
     const row = (again.result!.sessions as { id: string; live: boolean }[]).find((s) => s.id === sessionId);
     expect(row?.live).toBe(true);
 
+    // The registry's views: the open set, the folders, one folder.
+    const openIds = async () => ((await p.request('list', { view: 'open' })).result!.sessions as { id: string }[]).map((r) => r.id);
+    expect(await openIds()).toContain(sessionId);
+    const folders = (await p.request('list', { view: 'folders' })).result!.folders as { folder: string; open: number }[];
+    expect(folders.find((f) => f.folder === ROOT)?.open).toBeGreaterThanOrEqual(1);
+    const inRoot = (await p.request('list', { view: 'folder', folder: ROOT })).result!.sessions as { id: string; open: boolean }[];
+    expect(inRoot[0]).toMatchObject({ open: true });
+    expect(inRoot.map((r) => r.id)).toContain(sessionId);
+
     // The session's binder quits: the phone hears it ended, and its connection stays up.
     process.kill(Number(readFileSync(lockPath(sessionId), 'utf8')), 'SIGTERM');
     await until(() => p.msgs.some((m) => m.t === 'detached'));
     expect(p.closed()).toBe(false);
     expect((await p.request('list')).ok).toBe(true);
+
+    // A host that ends leaves its session open; only close takes it out of the open set.
+    expect(await openIds()).toContain(sessionId);
+    expect(await p.request('close', { sessionId: 'nope' })).toMatchObject({ ok: false, error: 'Bad session id' });
+    expect(await p.request('close', { sessionId: '00000000-0000-4000-8000-0000000000ef' })).toMatchObject({ ok: false, error: 'No such session' });
+    expect((await p.request('close', { sessionId })).ok).toBe(true);
+    expect(await openIds()).not.toContain(sessionId);
 
     // Outside the roots: refused.
     expect((await p.request('open', { cwd: '/tmp' })).ok).toBe(false);
@@ -377,7 +393,7 @@ describe('binder sessions', () => {
       [['--archive', 'not-a-session'], 'No session not-a-session'],
       [['--unarchive', 'not-a-session'], 'No session not-a-session'],
       [['--archive'], 'binder sessions --archive needs a session id'],
-      [['--nope'], 'Unknown: binder sessions --nope (--search TEXT, --archive ID, --unarchive ID)'],
+      [['--nope'], 'Unknown: binder sessions --nope (--search TEXT, --archive ID, --unarchive ID, --open, --folders, --folder PATH, --close ID [--force], --resolve ID, --watch)'],
     ];
     for (const [args, error] of cases) {
       const r = spawnSync(process.execPath, [join(ROOT, 'bin/binder.mjs'), 'sessions', ...args], { encoding: 'utf8', env });

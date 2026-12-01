@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { isComputerName, type Appearance, type Computers, type SessionRow, type Settings, type SettingsPatch, type SidebarConfig } from '@shared/api';
+import { isComputerName, rowOpen, type Appearance, type Computers, type SessionRow, type Settings, type SettingsPatch, type SidebarConfig } from '@shared/api';
 import { ago, baseName, shortPath } from '../lib/format';
 import { DEFAULT_SIDEBAR, DEFAULT_STATUS, FIELDS, renderTemplate, sessionFields, sidebarTemplates, sidebarText } from '../lib/sidebarText';
 import { errText, openSession, refreshSessions, sameComputer, sessionFacts, setComputers, setState, toast, useApp } from '../store';
@@ -9,14 +9,20 @@ import { Picker, type PickerItem } from '../components/Picker';
 // to open (⌘K, /resume), starting a new one in a folder (⌘N, ⌘T), and binder's
 // settings (⌘,, /settings).
 
-type Scope = 'folder' | 'worktrees' | 'branch' | 'all';
-const SCOPE_TITLE: Record<Scope, string> = { folder: 'this folder', worktrees: "this repo's worktrees", branch: 'this branch', all: 'all projects' };
+// 'folders': browse by folder (the registry's grouping): the folders, then one folder's sessions, open first.
+type Scope = 'folder' | 'worktrees' | 'branch' | 'all' | 'folders';
+const SCOPE_TITLE: Record<Scope, string> = { folder: 'this folder', worktrees: "this repo's worktrees", branch: 'this branch', all: 'all projects', folders: 'folders' };
+
+// What a session is grouped under: a git worktree counts under its main repo.
+const groupOf = (s: SessionRow) => s.folder ?? s.cwd;
 
 // `cwd` and `computer`: the session on screen, for the scopes other than all projects.
 export function SessionSwitcher({ cwd, computer, initialScope, close }: { cwd: string | null; computer?: string; initialScope: Scope; close: () => void }) {
   const sessions = useApp((s) => s.sessions);
   const error = useApp((s) => s.sessionsError);
   const [scope, setScope] = useState<Scope>(cwd ? initialScope : 'all');
+  // The folder picked in the folders view; null lists the folders.
+  const [picked, setPicked] = useState<{ dir: string; computer: string } | null>(null);
   const [query, setQuery] = useState('');
   const [repo, setRepo] = useState<{ worktrees: string[]; branch: string | null } | null>(null);
   // Archived sessions stay out until ⌃D shows them (and only them).
@@ -45,28 +51,55 @@ export function SessionSwitcher({ cwd, computer, initialScope, close }: { cwd: s
     const q = query.toLowerCase();
     return sessions.filter((s) => {
       if (Boolean(s.archived) !== archived) return false;
-      if (scope !== 'all' && !sameComputer(s.computer, computer)) return false;
+      if (scope === 'folders') {
+        if (picked && (groupOf(s) !== picked.dir || (s.computer ?? '') !== picked.computer)) return false;
+      } else if (scope !== 'all' && !sameComputer(s.computer, computer)) return false;
       if (scope === 'folder' && s.cwd !== cwd) return false;
       if (scope === 'worktrees' && !repo?.worktrees.includes(s.cwd)) return false;
       if (scope === 'branch' && (!repo?.branch || s.branch !== repo.branch || !repo.worktrees.includes(s.cwd))) return false;
       return !q || `${s.title} ${s.cwd} ${s.branch ?? ''} ${s.id} ${s.computer ?? ''}`.toLowerCase().includes(q) || said?.has(`${s.computer ?? ''}:${s.id}`);
     });
-  }, [sessions, scope, query, cwd, computer, repo, archived, said]);
+  }, [sessions, scope, query, cwd, computer, repo, archived, said, picked]);
 
   const key = (s: SessionRow) => `${s.computer ?? ''}:${s.id}`;
-  const items: PickerItem[] = shown.map((s) => ({
-    key: key(s),
-    label: s.title || '(no prompt yet)',
-    description: hits?.found.get(key(s)) ?? [s.computer, s.live ? (s.running ? 'running' : 'live') : ago(s.lastUsedAt), s.branch, scope === 'folder' ? undefined : shortPath(s.cwd)].filter(Boolean).join(' · '),
-    mark: s.running ? '◐' : s.live ? '●' : ' ',
-    markColor: s.running ? '#E8C07D' : '#98C379',
-  }));
+  const listingFolders = scope === 'folders' && !picked;
+  // The folders of what is shown, most recently used first.
+  const folders = useMemo(() => {
+    const out = new Map<string, { dir: string; computer: string; open: number; closed: number; lastUsedAt: string }>();
+    for (const s of shown) {
+      const k = JSON.stringify([s.computer ?? '', groupOf(s)]);
+      const f = out.get(k) ?? { dir: groupOf(s), computer: s.computer ?? '', open: 0, closed: 0, lastUsedAt: s.lastUsedAt };
+      if (rowOpen(s)) f.open++;
+      else f.closed++;
+      if (s.lastUsedAt > f.lastUsedAt) f.lastUsedAt = s.lastUsedAt;
+      out.set(k, f);
+    }
+    return [...out].sort((a, b) => b[1].lastUsedAt.localeCompare(a[1].lastUsedAt));
+  }, [shown]);
+  const ordered = scope === 'folders' ? [...shown].sort((a, b) => Number(rowOpen(b)) - Number(rowOpen(a))) : shown;
+  const items: PickerItem[] = listingFolders
+    ? folders.map(([k, f]) => ({ key: k, label: shortPath(f.dir), description: [f.computer, f.open ? `${f.open} open` : undefined, f.closed ? `${f.closed} closed` : undefined, ago(f.lastUsedAt)].filter(Boolean).join(' · ') }))
+    : ordered.map((s) => ({
+        key: key(s),
+        label: s.title || '(no prompt yet)',
+        description: hits?.found.get(key(s)) ?? [s.computer, s.agent === 'codex' ? 'codex' : undefined, s.live ? (s.running ? 'running' : 'live') : rowOpen(s) ? 'open' : ago(s.lastUsedAt), s.branch, scope === 'folder' ? undefined : shortPath(s.cwd)].filter(Boolean).join(' · '),
+        mark: s.running ? '◐' : s.live ? '●' : rowOpen(s) ? '○' : ' ',
+        markColor: s.running ? '#E8C07D' : '#98C379',
+      }));
   const pick = (item: PickerItem) => {
+    if (listingFolders) {
+      const f = folders.find(([k]) => k === item.key)![1];
+      setQuery('');
+      return setPicked({ dir: f.dir, computer: f.computer });
+    }
     const s = shown.find((x) => key(x) === item.key)!;
     close();
     openSession({ cwd: s.cwd, sessionId: s.id, resume: true, title: s.title, computer: s.computer });
   };
-  const toggle = (s: Scope) => setScope(scope === s ? (cwd ? 'folder' : 'all') : s);
+  const toggle = (s: Scope) => {
+    setPicked(null);
+    setScope(scope === s ? (cwd ? 'folder' : 'all') : s);
+  };
   const archive = (item: PickerItem) => {
     const s = shown.find((x) => key(x) === item.key);
     if (!s) return;
@@ -82,21 +115,34 @@ export function SessionSwitcher({ cwd, computer, initialScope, close }: { cwd: s
   const searching = query.trim().length >= 3 && !said;
   return (
     <Picker
-      key={`${scope}:${archived}`}
-      title={`${archived ? 'Archived sessions' : 'Open a session'}: ${SCOPE_TITLE[scope]}${scope === 'branch' && repo?.branch ? ` (${repo.branch})` : ''}`}
+      key={`${scope}:${picked ? JSON.stringify(picked) : ''}:${archived}`}
+      title={`${archived ? 'Archived sessions' : 'Open a session'}: ${picked ? shortPath(picked.dir) + (picked.computer ? ` on ${picked.computer}` : '') : SCOPE_TITLE[scope]}${scope === 'branch' && repo?.branch ? ` (${repo.branch})` : ''}`}
       subtitle={error ?? (searching ? 'Searching what was said…' : undefined)}
       items={items}
       search={{ query, onChange: setQuery, placeholder: 'Search prompts, folders, branches, and what was said' }}
       onSelect={pick}
-      onCancel={close}
+      onCancel={() => (picked ? setPicked(null) : close())}
       empty={query ? 'No session matches' : archived ? 'No archived sessions here' : 'No sessions here yet'}
       hint={
         <>
-          ↑↓ move · ⏎ open · <kbd>⌃X</kbd> {archived ? 'unarchive' : 'archive'} · <kbd>⌃D</kbd> {archived ? 'back' : 'archived'} · <kbd>⌃A</kbd> all projects · <kbd>⌃W</kbd> worktrees · <kbd>⌃B</kbd> this branch · esc close
+          ↑↓ move · ⏎ open · <kbd>⌃X</kbd> {archived ? 'unarchive' : 'archive'} · <kbd>⌃D</kbd> {archived ? 'back' : 'archived'} · <kbd>⌃A</kbd> all projects · <kbd>⌃W</kbd> worktrees · <kbd>⌃B</kbd> this branch · <kbd>⌃F</kbd> folders{picked ? (
+            <>
+              {' '}
+              · <kbd>⌃N</kbd> new session here
+            </>
+          ) : null}{' '}
+          · esc {picked ? 'back' : 'close'}
         </>
       }
       onKey={(e, item) => {
         if (!e.ctrlKey) return false;
+        if (e.key === 'f') return toggle('folders'), true;
+        if (e.key === 'n' && picked) {
+          close();
+          openSession({ cwd: picked.dir, ...(picked.computer && { computer: picked.computer }) });
+          return true;
+        }
+        if (listingFolders) return false;
         if (e.key === 'a') return toggle('all'), true;
         if (e.key === 'w' && cwd) return toggle('worktrees'), true;
         if (e.key === 'b' && cwd) return toggle('branch'), true;

@@ -5,11 +5,12 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isComputerName, type Computers, type ControlReply, type ControlRequest, type OpenRequest, type PaneInfo, type Rect, type SavedLayout, type SessionList, type SessionRef, type Settings, type SettingsPatch, type SidebarScriptInput } from '../shared/api';
 import type { HostMessage } from '../shared/wire';
-import { archiveSession, binder, scheduleCommand, ensureHost, listSessions, searchSessions, readComputers, readDefaultComputer, readPanes, readSettings, repoInfo, runSidebarScript, stateDir, writeComputers, writeSettings, type PaneConfig, type WebPaneConfig } from './binder';
+import { archiveSession, binder, closeSession, watchSessions, scheduleCommand, ensureHost, listSessions, searchSessions, readComputers, readDefaultComputer, readPanes, readSettings, repoInfo, runSidebarScript, stateDir, writeComputers, writeSettings, type PaneConfig, type WebPaneConfig } from './binder';
 import { listenControl } from './control';
 import { subfolders } from './paneBridge';
 import { HostConnection, processStream, socketStream, type HostStream } from './hostConnection';
 import { Remote, shellQuote } from './remote';
+import { OpenWatch } from './openWatch';
 import { paneInput, resizePane, startPane, stopPane, stopPaneGroup, stopPanes } from './panes';
 import { capturePreview, closePreview, closePreviews, layoutPreview, openPreview, reloadPreview } from './preview';
 import { previewCommand } from './devServer';
@@ -62,6 +63,39 @@ async function remote(name: string): Promise<Remote> {
   if (!r) remotes.set(name, (r = newRemote(env, name)));
   return r;
 }
+
+// The main window's feed of open sessions, by computer ('' is this Mac).
+const watches = new Map<string, OpenWatch>();
+const toMain = (channel: string, ...args: unknown[]) => win && !win.isDestroyed() && win.webContents.send(channel, ...args);
+
+function watchOpen(computers: string[]): void {
+  const want = ['', ...computers];
+  for (const [k, w] of watches) {
+    if (want.includes(k)) continue;
+    w.stop();
+    watches.delete(k);
+  }
+  for (const k of want) {
+    const had = watches.get(k);
+    // A page that started over hears what was last said.
+    if (had) {
+      if (had.last !== undefined) toMain('openSessions', k, had.last);
+      continue;
+    }
+    const start = k ? async () => (await remote(k)).watch() : async () => watchSessions(await binder());
+    watches.set(k, new OpenWatch(start, (rows) => toMain('openSessions', k, rows && k ? rows.map((r) => ({ ...r, computer: k })) : rows)));
+  }
+  sayWindowSessions();
+}
+
+function stopWatches(): void {
+  for (const w of watches.values()) w.stop();
+  watches.clear();
+}
+
+// The sessions shown in windows of their own, by window: the main window leaves them out of its sidebar.
+const sessionWindows = new Map<number, string>();
+const sayWindowSessions = () => toMain('windowSessions', [...sessionWindows.values()]);
 
 const newRemote = (env: NodeJS.ProcessEnv, name: string) => new Remote(name, env.BINDER_SSH || 'ssh', join(stateDir(env), 'ssh'));
 
@@ -192,6 +226,10 @@ function registerIpc(): void {
     return open(conn, req);
   });
   ipcMain.handle('newWindow', (_e, ref: SessionRef) => void createWindow(ref));
+  ipcMain.handle('closeSession', async (_e, sessionId: string, force: boolean, computer?: string) => (computer ? (await remote(computer)).close(sessionId, force) : closeSession(await binder(), sessionId, force)));
+  ipcMain.handle('watchOpen', (e, computers: string[]) => {
+    if (e.sender === win?.webContents) watchOpen(computers.filter((c) => typeof c === 'string'));
+  });
   ipcMain.handle('request', (_e, conn: string, t: string, fields?: Record<string, unknown>) => {
     const hc = conns.get(conn);
     if (!hc) throw new Error('That session is not open');
@@ -465,7 +503,12 @@ function createWindow(ref?: SessionRef): void {
     });
   }
   const id = wc.id;
+  if (ref) {
+    sessionWindows.set(id, `${ref.computer ?? ''}:${ref.sessionId}`);
+    sayWindowSessions();
+  }
   w.on('closed', () => {
+    if (sessionWindows.delete(id)) sayWindowSessions();
     closePreviews(w);
     statuses.delete(id);
     tally();
@@ -474,6 +517,7 @@ function createWindow(ref?: SessionRef): void {
     dropAll(wc);
     if (!main) return;
     win = null;
+    stopWatches();
     app.quit();
   });
   // A reload (View > Reload) or a crashed page starts the window over, and
@@ -521,6 +565,7 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => app.quit());
 // Quitting waits for the panes' programs to end (one that ignores the hangup gets SIGTERM, then SIGKILL).
 app.on('will-quit', (e) => {
+  stopWatches();
   const ended = stopPanes();
   if (!ended) return;
   e.preventDefault();

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { windowSession } from './lib/window';
 import type { PreviewState } from './lib/preview';
-import type { Computers, ControlReply, ControlRequest, OpenRequest, PaneInfo, SessionRow, SidebarConfig, SidebarScriptInput } from '@shared/api';
+import { rowOpen, type Computers, type ControlReply, type ControlRequest, type OpenRequest, type PaneInfo, type SessionRow, type SidebarConfig, type SidebarScriptInput } from '@shared/api';
 import { applyPatch, type HostMessage, type SlashCommand, type WireQuestion, type WireState } from '@shared/wire';
 import { addHome, firstLine } from './lib/format';
 import { sessionFields, sessionStatus, sidebarTemplates, usesField, type SessionFacts } from './lib/sidebarText';
@@ -11,7 +11,8 @@ import { sessionFields, sessionStatus, sidebarTemplates, usesField, type Session
 // computers'), and a few app-wide toggles. Session state itself comes from the
 // hosts as a snapshot plus patches.
 
-export type ConnStatus = 'opening' | 'attached' | 'detached' | 'failed';
+// 'unattached': open (the registry says so) but not connected here yet; it attaches when shown.
+export type ConnStatus = 'opening' | 'attached' | 'detached' | 'failed' | 'unattached';
 
 export type Conn = {
   id: string;
@@ -38,6 +39,8 @@ export type Conn = {
   unseen: boolean;
   branch?: string;
   script?: string;
+  // What the open-sessions feed says of one not attached here.
+  listed?: { running: boolean; agent?: string };
   // Restarting its host on a newer binder (restartHost): the modes to put back once it is up.
   restarting?: { mode: string | null; fast: boolean };
 };
@@ -201,6 +204,9 @@ export function handleMessage(id: string, msg: HostMessage): void {
         return { ...c, status: 'detached', error: msg.t === 'detached' ? msg.reason : 'The session ended' };
     }
   });
+  // It became another session (/clear, /fork), or its host went (closed elsewhere, maybe): the open set decides its row.
+  const now = state.conns.find((c) => c.id === id);
+  if (now && (now.sessionId !== was.sessionId || now.status === 'detached')) syncOpen(now.computer ?? '');
 }
 
 export function request(conn: string, t: string, fields?: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -243,6 +249,8 @@ export function setComputers(next: Computers): void {
   setState(next);
   showSessions();
   for (const k of added) void refreshComputer(k);
+  for (const k of [...openSets.keys()]) if (k && !next.computers.includes(k)) openSets.delete(k);
+  if (!windowSession) void window.binder.watchOpen(next.computers);
 }
 
 /** Lists every computer's sessions; a slow one does not hold up the others. */
@@ -271,7 +279,9 @@ export function openSession(req: OpenRequest & { title?: string; draft?: string 
     return;
   }
   const id = crypto.randomUUID();
-  const conn: Conn = { id, sessionId: req.sessionId ?? null, cwd: req.cwd, ...(req.computer && { computer: req.computer }), title: req.title ?? 'New session', status: 'opening', state: null, commands: [], activeTab: null, draft: req.draft, runningSince: null, lastTurnMs: null, unseen: false };
+  // Its agent, for the row's label, when the lists know the session.
+  const agent = req.sessionId ? state.sessions.find((r) => r.id === req.sessionId && sameComputer(r.computer, req.computer))?.agent : undefined;
+  const conn: Conn = { id, sessionId: req.sessionId ?? null, cwd: req.cwd, ...(req.computer && { computer: req.computer }), title: req.title ?? 'New session', status: 'opening', state: null, commands: [], activeTab: null, draft: req.draft, runningSince: null, lastTurnMs: null, unseen: false, ...(agent && { listed: { running: false, agent } }) };
   setState((s) => ({ conns: [...s.conns, conn], active: id }));
   void attach(id, { cwd: req.cwd, sessionId: req.sessionId, resume: req.resume, args: req.args, computer: req.computer, ...(req.worktree && { worktree: true }) });
 }
@@ -329,23 +339,136 @@ window.binder.onSidePane((e) => {
   } else setState({ sidePane: { ...side, error: e.error } });
 });
 
-/** Lets a session go from the window; its host keeps running until it is idle. */
-export function closeConn(id: string): void {
-  void window.binder.close(id);
-  // Its preview, and the dev server it started, go with it.
-  if (state.previews[id]) {
-    window.binder.previewServerStop(id);
-    window.binder.previewClose(id);
-    const { [id]: _gone, ...previews } = state.previews;
-    setState({ previews });
+// The open sessions each computer's binder reports ('' is this Mac), from
+// `binder sessions --watch`; null: its binder cannot say (one from before the
+// registry). The sidebar lists them all, attached here or not.
+const openSets = new Map<string, SessionRow[] | null>();
+// Sessions shown in windows of their own, and ones being closed: no row here.
+let elsewhere = new Set<string>();
+const closing = new Set<string>();
+const sessionKey = (computer: string | undefined, sessionId: string) => `${computer ?? ''}:${sessionId}`;
+
+const unattached = (r: SessionRow): Conn => ({ id: crypto.randomUUID(), sessionId: r.id, cwd: r.cwd, ...(r.computer && { computer: r.computer }), title: r.title || 'New session', status: 'unattached', state: null, commands: [], activeTab: null, runningSince: null, lastTurnMs: null, unseen: false, listed: { running: r.running, agent: r.agent } });
+
+/** Takes connections out of the window: their lines, previews and rows. */
+function forget(ids: string[]): void {
+  if (!ids.length) return;
+  let previews = state.previews;
+  for (const id of ids) {
+    void window.binder.close(id);
+    // Its preview, and the dev server it started, go with it.
+    if (previews[id]) {
+      window.binder.previewServerStop(id);
+      window.binder.previewClose(id);
+      const { [id]: _gone, ...rest } = previews;
+      previews = rest;
+    }
   }
   setState((s) => {
-    const i = s.conns.findIndex((c) => c.id === id);
-    const conns = s.conns.filter((c) => c.id !== id);
-    const active = s.active === id ? (conns[Math.min(i, conns.length - 1)]?.id ?? null) : s.active;
-    return { conns, active };
+    const conns = s.conns.filter((c) => !ids.includes(c.id));
+    // The row that took the closed one's place, else the last.
+    const at = s.conns.findIndex((c) => c.id === s.active);
+    const active = s.active !== null && ids.includes(s.active) ? (conns[Math.min(at, conns.length - 1)]?.id ?? null) : s.active;
+    return { conns, active, previews, split: s.split?.some((id) => ids.includes(id)) ? null : s.split };
   });
+}
+
+/**
+ * Brings the sidebar in line with `computer`'s open set: a session opened
+ * elsewhere gets a row (attached when you select it), one closed elsewhere
+ * loses its row. A row attached here stays until its host says it ended.
+ */
+function syncOpen(computer: string): void {
+  const rows = openSets.get(computer);
+  if (!rows || windowSession) return;
+  const open = new Map(rows.map((r) => [r.id, r]));
+  const mine = state.conns.filter((c) => (c.computer ?? '') === computer && c.sessionId);
+  const attachedIds = new Set(mine.filter((c) => c.status !== 'unattached').map((c) => c.sessionId!));
+  const gone = mine.filter((c) => {
+    const key = sessionKey(c.computer, c.sessionId!);
+    if (c.status === 'unattached') return !open.has(c.sessionId!) || elsewhere.has(key) || closing.has(key) || attachedIds.has(c.sessionId!);
+    return c.status === 'detached' && !c.restarting && !open.has(c.sessionId!);
+  });
+  forget(gone.map((c) => c.id));
+  const have = new Set(state.conns.filter((c) => (c.computer ?? '') === computer && c.sessionId).map((c) => c.sessionId!));
+  const added = rows.filter((r) => !have.has(r.id) && !elsewhere.has(sessionKey(computer, r.id)) && !closing.has(sessionKey(computer, r.id))).map(unattached);
+  // What the feed says of the rows not attached here.
+  const stale = state.conns.some((c) => c.status === 'unattached' && (c.computer ?? '') === computer && open.has(c.sessionId!) && (c.listed?.running !== open.get(c.sessionId!)!.running || (open.get(c.sessionId!)!.title && c.title !== open.get(c.sessionId!)!.title)));
+  if (!added.length && !stale) return;
+  setState((s) => ({
+    conns: [
+      ...s.conns.map((c) => {
+        const r = c.status === 'unattached' && (c.computer ?? '') === computer ? open.get(c.sessionId!) : undefined;
+        return r ? { ...c, title: r.title || c.title, listed: { running: r.running, agent: r.agent } } : c;
+      }),
+      ...added,
+    ],
+  }));
+}
+
+if (!windowSession) {
+  window.binder.onOpenSessions((computer, rows) => {
+    openSets.set(computer, rows);
+    syncOpen(computer);
+  });
+  window.binder.onWindowSessions((keys) => {
+    elsewhere = new Set(keys);
+    for (const k of openSets.keys()) syncOpen(k);
+  });
+}
+
+/** Lets a session go from this window only (it moved to a window of its own); it stays open. */
+function dropConn(id: string): void {
+  forget([id]);
   void refreshSessions();
+}
+
+// A second ⌘W within this long closes a session whose turn is running.
+const CLOSE_AGAIN_MS = 5000;
+let closeArmed: { id: string; at: number } | null = null;
+
+const connBusy = (c: Conn) => (c.state ? c.state.running !== null || c.state.queue.length > 0 : Boolean(c.listed?.running));
+
+/** Closes `c`'s session on every surface (its host ends) and takes its row away. */
+function closeEverywhere(c: Conn, force: boolean): void {
+  const sessionId = c.sessionId;
+  forget([c.id]);
+  // A binder from before the registry has no close: its session just leaves this window.
+  if (!sessionId || openSets.get(c.computer ?? '') === null) return void refreshSessions();
+  const key = sessionKey(c.computer, sessionId);
+  closing.add(key);
+  window.binder
+    .closeSession(sessionId, force, c.computer)
+    .then(
+      () => {
+        const rows = openSets.get(c.computer ?? '');
+        if (rows) openSets.set(c.computer ?? '', rows.filter((r) => r.id !== sessionId));
+      },
+      // One that never started has nothing to close.
+      (e) => c.status !== 'failed' && c.status !== 'opening' && toast(errText(e), true),
+    )
+    .finally(() => {
+      closing.delete(key);
+      syncOpen(c.computer ?? '');
+      void refreshSessions();
+    });
+}
+
+/**
+ * Closes a session: here, and on every other surface that shows it (the
+ * registry, bindertui's docs/session-registry.md). Its host ends. While a turn
+ * runs it asks first: closing again within a few seconds stops the turn.
+ */
+export function closeConn(id: string): void {
+  const c = state.conns.find((x) => x.id === id);
+  if (!c) return;
+  const busy = connBusy(c);
+  if (busy && !(closeArmed?.id === id && Date.now() - closeArmed.at < CLOSE_AGAIN_MS)) {
+    closeArmed = { id, at: Date.now() };
+    return toast('A turn is running. Close again to stop it and close the session');
+  }
+  closeArmed = null;
+  closeEverywhere(c, busy);
 }
 
 /** A folder in this Mac's home as ~/..., which another computer reads as its own home. */
@@ -368,9 +491,15 @@ export function handleControl(req: ControlRequest): ControlReply {
     return { ok: true };
   }
   const c = state.conns.find((x) => x.sessionId === req.sessionId);
-  if (!c) return { ok: true, closed: false };
+  if (!c) {
+    // No row here (another computer's feed is late, or it is closed already): close it on this Mac all the same.
+    void window.binder.closeSession(req.sessionId, false).catch(() => {});
+    return { ok: true, closed: false };
+  }
+  // No one is here to ask: a running turn is left alone.
+  if (connBusy(c)) return { ok: false, error: 'A turn is running in that session' };
   if (state.active === c.id && req.show !== undefined && state.panes.includes(req.show)) setState({ active: paneId(req.show) });
-  closeConn(c.id);
+  closeEverywhere(c, false);
   return { ok: true, closed: true };
 }
 
@@ -390,7 +519,7 @@ export function sessionTitle(c: Conn): string {
 /** What the sidebar's templates read about an open session. */
 export function sessionFacts(c: Conn): SessionFacts {
   const problem = c.status === 'detached' || c.status === 'failed' || !!c.state?.childExit;
-  return { state: c.state, cwd: c.state?.cwd ?? c.cwd, title: sessionTitle(c), problem, unseen: c.unseen, runningSince: c.runningSince, lastTurnMs: c.lastTurnMs, inputAt: c.state?.inputAt ?? null, branch: c.branch, script: c.script };
+  return { state: c.state, cwd: c.state?.cwd ?? c.cwd, title: sessionTitle(c), problem, running: c.status === 'unattached' && Boolean(c.listed?.running), unseen: c.unseen, runningSince: c.runningSince, lastTurnMs: c.lastTurnMs, inputAt: c.state?.inputAt ?? null, branch: c.branch, script: c.script };
 }
 
 // A session you look at is seen: on screen while the window has focus. Coming
@@ -493,7 +622,7 @@ export function moveToWindow(id: string): void {
   const sessionId = c?.sessionId ?? c?.state?.sessionId;
   if (!c || !sessionId) return toast('The session has not started yet', true);
   window.binder.newWindow({ sessionId, cwd: c.state?.cwd ?? c.cwd, ...(c.computer && { computer: c.computer }), title: sessionTitle(c), ...(fresh(c) && { fresh: true }) }).then(
-    () => closeConn(id),
+    () => dropConn(id),
     (e) => toast(errText(e), true),
   );
 }
@@ -512,6 +641,11 @@ subscribe(() => {
   if (json === lastSaved) return;
   lastSaved = json;
   void window.binder.saveLayout(layout);
+});
+
+// A session that is open but not attached here attaches once it is on screen.
+subscribe(() => {
+  for (const c of state.conns) if (c.status === 'unattached' && onScreen(c.id)) reopen(c.id);
 });
 
 // What a notification says: for a question, what is asked; for a finished
@@ -564,10 +698,13 @@ subscribe(() => {
 });
 
 /**
- * At launch: the sessions open last time that are still live come back, and
- * the active one is resumed. A pane that was on screen is again, and so is the
- * first pane when no session is. Each computer's come back once it has listed
- * them, so one that is slow or asleep holds up only its own.
+ * At launch: the sessions that are open (the registry says; closing one
+ * anywhere closes it here) come back in last time's order. The ones whose host
+ * still runs attach, and so does the active one; the rest attach when shown.
+ * Sessions opened elsewhere since follow, from the open-sessions feed. A pane
+ * that was on screen is again, and so is the first pane when no session is.
+ * Each computer's come back once it has listed them, so one that is slow or
+ * asleep holds up only its own.
  */
 export async function restoreLayout(): Promise<void> {
   const [layout, infos, config] = await Promise.all([window.binder.loadLayout(), window.binder.panes().catch((): PaneInfo[] => []), window.binder.computers().catch(() => ({ computers: [], defaultComputer: null }))]);
@@ -576,14 +713,19 @@ export async function restoreLayout(): Promise<void> {
   setState({ panes, webPanes: infos.filter((p) => p.web).map((p) => p.name), computers, defaultComputer });
   const restore = (computer: string) => {
     const rows = listed.get(computer) ?? [];
-    const live = new Set(rows.filter((r) => r.live).map((r) => r.id));
+    // A binder from before the registry: the active session comes back as it did then.
+    const old = !rows.some((r) => r.open !== undefined);
     for (const o of layout.open) {
-      if (!sameComputer(o.computer, computer) || (o.sessionId !== layout.active && !live.has(o.sessionId))) continue;
+      if (!sameComputer(o.computer, computer)) continue;
       const row = rows.find((r) => r.id === o.sessionId);
-      openSession({ cwd: o.cwd, sessionId: o.sessionId, resume: live.has(o.sessionId) || !o.fresh, title: row?.title, computer: o.computer });
+      const active = o.sessionId === layout.active;
+      if (!(row && rowOpen(row)) && !(old && active)) continue;
+      if (row?.live || active) openSession({ cwd: o.cwd, sessionId: o.sessionId, resume: Boolean(row?.live) || !o.fresh, title: row?.title, computer: o.computer });
+      else if (row) setState((s) => ({ conns: [...s.conns, unattached(row)] }));
     }
   };
   await Promise.all(['', ...computers].map((k) => refreshComputer(k).then(() => restore(k))));
+  void window.binder.watchOpen(computers);
   const active = state.conns.find((c) => c.sessionId === layout.active);
   const pane = paneName(layout.active);
   if (pane !== null && panes.includes(pane)) setState({ active: paneId(pane) });

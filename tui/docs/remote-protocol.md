@@ -77,12 +77,17 @@ reply:
 
 | `t` | Fields | Result |
 |-----|--------|--------|
-| `list` | | `{sessions: Session[], roots: string[]}` |
+| `list` | `view?`, `folder?` | `{sessions: Session[], roots: string[]}`: the most recent 150. With `view: "open"`, only the open ones; with `view: "folder"` and `folder: PATH`, the sessions grouped under that folder, open first; with `view: "folders"`, `{folders: [{folder, open, closed, lastUsedAt}], roots}` instead |
+| `close` | `sessionId`, `force?` | `{}`; closes that session on every surface (`session-registry.md`): its live host closes it and ends, otherwise it is only marked closed. A running turn refuses it unless `force` |
 | `open` | `cwd`, `sessionId?`, `resume?`, `name?`, `create?` | `{sessionId}`; starts the session if it is not live, then attaches |
 | `attach` | `sessionId` | `{sessionId}`; a `snapshot` follows |
 | `detach` | | `{}` |
 
-`Session` is `{id, cwd, title, live, running, lastUsedAt}`. Only sessions whose folder is
+`Session` is `{id, cwd, title, live, running, lastUsedAt, open, agent, folder, branch?,
+archived?, became?}`: `open` is open on every surface until closed on any (a live session
+is always open), `agent` is `claude` or `codex`, `folder` is what it is grouped under (a git
+worktree counts under its main repo), `became` is the id it turned into in place (`/clear`,
+`/fork`). Only sessions whose folder is
 inside an allowed root are listed, attachable or startable. For `open` without
 `sessionId`, the gateway makes a new id; with `sessionId` and `resume: false` it starts a
 new session with that id (so a client can link it first); with `resume: true` it resumes
@@ -147,6 +152,7 @@ paused, or this client revoked).
 | `image` | `tabId`, `toolUseId` or `turn`, `index` | `{mediaType, data}` (base64): image `index` of a tool's result, or of the prompt of turn `turn` (its place among the tab's turns, oldest first). The state carries only each image's `{mediaType, bytes}` |
 | `restart` | | `{}`; restarts claude after it exited |
 | `restart_host` | | `{}`; a headless `binder host` lets claude exit, then ends (`ended`), so the viewer can open the session again on binder's newer code. Refused while a turn runs or is queued, a question is open, or a background task or bash command runs, and by the terminal app's own host |
+| `close` | `force?` | `{}`; closes the session on every surface (`session-registry.md`), then the host ends (`ended`). Refused while a turn runs or a prompt is queued unless `force` |
 
 `binder sessions` (what the Mac app lists, over ssh for another computer) prints the
 sessions as JSON, archived ones marked `archived: true`; `binder sessions --search <text>`

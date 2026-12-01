@@ -366,7 +366,13 @@ session (`gui/<uid>`): a process under sshd cannot read Claude Code's sign-in fr
 keychain. That needs the user logged in at the Mac's screen. `binder sessions` lists the
 sessions as JSON (`--search <text>` searches them; `--archive <id>` and `--unarchive <id>` move
 one out of the lists and back); an unknown or missing id, or an unknown flag, prints
-`{"error": ...}` and exits 1.
+`{"error": ...}` and exits 1. Each row says whether the session is `open`: open on every
+surface until it is closed on any (quitting binder in a terminal closes its session; a
+`binder host` that exits idle or restarts does not). `--open` lists the open ones and
+`--watch` prints them again whenever they change (empty lines in between are keep-alives); `--folders` and `--folder <path>` browse
+by folder (a git worktree counts under its main repo); `--close <id> [--force]` closes one;
+`--resolve <id>` prints the id a session became after `/clear` or `/fork`
+(`docs/session-registry.md`).
 
 `binder remote status` shows the key, clients, relay, roots and the log
 (`~/.config/binder/remote.log`, one line per client request). `binder remote pause` refuses

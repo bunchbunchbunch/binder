@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir, STATE_FILE_MODE } from './paths.js';
-import { findSession } from './sessions.js';
+import { closeSession, findSession } from './sessions.js';
 import { removeWorktree } from './worktree.js';
 import { liveElsewhere } from './remote/sockets.js';
 
@@ -22,12 +22,13 @@ export function archivedIds(): Set<string> {
 }
 
 /**
- * Archives a session (and removes the worktree binder made for it, if nothing
+ * Archives and closes a session (and removes the worktree binder made for it, if nothing
  * would be lost and no host still runs the session in it), or brings it back;
  * says what happened.
  */
 export function archiveSession(id: string, on: boolean): string {
   setArchived(id, on);
+  if (on) closeSession(id);
   const w = on ? findSession(id)?.worktree : undefined;
   const tree = w && (liveElsewhere(id) !== undefined ? 'Kept the worktree: the session is still open' : removeWorktree(w));
   return [on ? 'Archived' : 'Unarchived', tree].filter(Boolean).join('. ');

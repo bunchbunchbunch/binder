@@ -202,6 +202,11 @@ kbd {
   animation: pulse 1.2s ease-in-out infinite;
 }
 
+/* Open, but not attached in this window yet: it attaches when selected. */
+.session-row.unattached .body {
+  opacity: 0.6;
+}
+
 .session-row .body {
   min-width: 0;
   flex: 1;

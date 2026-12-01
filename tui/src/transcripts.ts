@@ -1,8 +1,9 @@
-import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { ClaudeEvent } from './events.js';
 import { initialState, reduce, type State } from './store.js';
+import { stateDir, STATE_FILE_MODE } from './paths.js';
 
 // Claude Code's own session transcripts (<config>/projects/<dir>/<id>.jsonl),
 // for /resume across projects, worktrees and branches, and for showing a
@@ -19,6 +20,8 @@ export type SessionSummary = {
   modified: number;
   // How Claude Code was started: 'cli' interactive, 'sdk-cli' headless (binder, scripts, hooks).
   entrypoint?: string;
+  // The folder it is listed under (folderOf), when listed.
+  folder?: string;
 };
 
 const HEAD_BYTES = 64 * 1024;
@@ -106,6 +109,44 @@ export function summarize(path: string): SessionSummary | undefined {
   return { id: basename(path, '.jsonl'), path, cwd, branch, prompt, ...(title && { title }), modified: mtimeMs, entrypoint };
 }
 
+/**
+ * The folder a session in `cwd` is grouped under: for a git worktree, its main
+ * repo's root, read from the worktree's `.git` file ("gitdir: <repo>/.git/worktrees/<name>")
+ * without running git; otherwise `cwd` itself.
+ */
+export function folderOf(cwd: string): string {
+  if (!cwd) return cwd;
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    let text: string | undefined;
+    try {
+      if (statSync(join(dir, '.git')).isDirectory()) return cwd;
+      text = readFileSync(join(dir, '.git'), 'utf8');
+    } catch {
+      // no .git here
+    }
+    if (text !== undefined) {
+      const gitdir = /^gitdir:\s*(.+)$/m.exec(text)?.[1]?.trim();
+      const m = gitdir && /^(.*)\/\.git\/worktrees\/[^/]+\/?$/.exec(resolve(dir, gitdir));
+      return m ? m[1] : cwd;
+    }
+    if (dirname(dir) === dir) return cwd;
+  }
+}
+
+// Each transcript's summary (null: nothing to list) and folder, by path, reused
+// while the file's size and mtime are unchanged. A cache: written atomically, no lock.
+type CacheEntry = { size: number; mtimeMs: number; summary: SessionSummary | null };
+const cachePath = () => join(stateDir(), 'transcripts-cache.json');
+
+function readCache(): Record<string, CacheEntry> {
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath(), 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export function listTranscripts(configDir: string): SessionSummary[] {
   const root = join(configDir, 'projects');
   const out: SessionSummary[] = [];
@@ -115,6 +156,10 @@ export function listTranscripts(configDir: string): SessionSummary[] {
   } catch {
     return out;
   }
+  const cache = readCache();
+  // This dir's entries are rebuilt from what is on disk; other config dirs' are kept.
+  const next: Record<string, CacheEntry> = Object.fromEntries(Object.entries(cache).filter(([p]) => !p.startsWith(root + '/')));
+  let changed = false;
   for (const d of dirs) {
     let files: string[] = [];
     try {
@@ -123,12 +168,29 @@ export function listTranscripts(configDir: string): SessionSummary[] {
       continue;
     }
     for (const f of files) {
+      const path = join(root, d, f);
       try {
-        const s = summarize(join(root, d, f));
-        if (s) out.push(s);
+        const { size, mtimeMs } = statSync(path);
+        let entry = cache[path];
+        if (entry?.size !== size || entry.mtimeMs !== mtimeMs) {
+          const s = summarize(path);
+          entry = { size, mtimeMs, summary: s ? { ...s, folder: folderOf(s.cwd) } : null };
+          changed = true;
+        }
+        next[path] = entry;
+        if (entry.summary) out.push(entry.summary);
       } catch {
         // unreadable transcript
       }
+    }
+  }
+  if (changed || Object.keys(next).length !== Object.keys(cache).length) {
+    try {
+      const tmp = `${cachePath()}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify(next), { mode: STATE_FILE_MODE });
+      renameSync(tmp, cachePath());
+    } catch {
+      // the next listing scans again
     }
   }
   return out.sort((a, b) => b.modified - a.modified);

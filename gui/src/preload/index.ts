@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
-import type { BinderApi, ControlRequest, PaneEvent, PreviewEvent, WebPaneEvent, SidePaneEvent } from '../shared/api';
+import type { BinderApi, ControlRequest, PaneEvent, PreviewEvent, SessionRow, WebPaneEvent, SidePaneEvent } from '../shared/api';
 import type { KeyDesc } from '../shared/keys';
 import type { HostMessage } from '../shared/wire';
 
@@ -102,6 +102,18 @@ const api: BinderApi = {
   openPath: (path, cwd, how, line) => ipcRenderer.invoke('openPath', path, cwd, how, line),
   fetchImage: (url) => ipcRenderer.invoke('fetchImage', url),
   sidePaneLayout: (box, show) => ipcRenderer.send('sidePaneLayout', box, show),
+  closeSession: (sessionId, force, computer) => ipcRenderer.invoke('closeSession', sessionId, force, computer),
+  watchOpen: (computers) => ipcRenderer.invoke('watchOpen', computers),
+  onOpenSessions: (cb) => {
+    const listener = (_e: IpcRendererEvent, computer: string, rows: SessionRow[] | null) => cb(computer, rows);
+    ipcRenderer.on('openSessions', listener);
+    return () => ipcRenderer.removeListener('openSessions', listener);
+  },
+  onWindowSessions: (cb) => {
+    const listener = (_e: IpcRendererEvent, keys: string[]) => cb(keys);
+    ipcRenderer.on('windowSessions', listener);
+    return () => ipcRenderer.removeListener('windowSessions', listener);
+  },
   onSidePane: (cb) => {
     const listener = (_e: IpcRendererEvent, e: SidePaneEvent) => cb(e);
     ipcRenderer.on('sidePane', listener);

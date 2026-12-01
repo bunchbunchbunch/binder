@@ -11,7 +11,7 @@ import { Session } from '../src/session.js';
 import { SessionHost } from '../src/host.js';
 import { initialState } from '../src/store.js';
 import { logPath, replay } from '../src/eventLog.js';
-import { findSession } from '../src/sessions.js';
+import { findSession, upsertSession } from '../src/sessions.js';
 import { plainLines } from '../src/ui/panels.js';
 import { FAKE_BIN, FIXTURES } from './helpers.js';
 import { setBellWriter, setFocused } from '../src/attention.js';
@@ -31,6 +31,9 @@ async function until(check: () => boolean, ui: { lastFrame: () => string | undef
     if (Date.now() - start > ms) throw new Error('timed out waiting; last frame:\n' + plain(ui));
     await sleep(25);
   }
+  // What the frame shows may not take keys yet: its input handler starts in an effect after the render.
+  await sleep(0);
+  await sleep(0);
 }
 
 // Each test gets its own state dir, transcript dir and session.
@@ -1123,6 +1126,40 @@ describe('/resume scopes', () => {
     await t.wait(() => t.frame().includes('Resumed 22222222'));
     await t.wait(() => t.frame().includes('1 ● work somewhere else'));
     expect(t.args()).toEqual(expect.arrayContaining(['--resume', '22222222-2222-4222-8222-222222222222']));
+    await t.stop();
+  });
+
+  it('Ctrl+O lists the open sessions; Ctrl+F lists folders, then one folder with its open sessions first', async () => {
+    const t = start('resume-views');
+    const projects = join(t.configDir, 'projects');
+    const write = (dir: string, id: string, cwd: string, prompt: string) => {
+      mkdirSync(join(projects, dir), { recursive: true });
+      writeFileSync(join(projects, dir, `${id}.jsonl`), JSON.stringify({ type: 'user', cwd, gitBranch: 'main', message: { content: prompt } }) + '\n');
+    };
+    write('a', '11111111-1111-4111-8111-111111111111', '/work/alpha', 'alpha closed one');
+    write('a', '22222222-2222-4222-8222-222222222222', '/work/alpha', 'alpha open one');
+    write('b', '33333333-3333-4333-8333-333333333333', '/work/beta', 'beta closed one');
+    upsertSession({ id: '22222222-2222-4222-8222-222222222222', cwd: '/work/alpha', configDir: t.configDir, open: true });
+    await t.type('/resume');
+    await t.wait(() => t.frame().includes('Resume a session'));
+    await t.key('\x0f'); // Ctrl+O
+    await t.wait(() => t.frame().includes('open sessions') && t.frame().includes('alpha open one'));
+    expect(t.frame()).not.toContain('alpha closed one');
+    expect(t.frame()).not.toContain('beta closed one');
+
+    await t.key('\x06'); // Ctrl+F
+    await t.wait(() => t.frame().includes('/work/alpha') && t.frame().includes('/work/beta'));
+    expect(t.frame()).toContain('1 open · 1 closed');
+    expect(t.frame()).not.toContain('alpha open one');
+    await t.type('alpha', false);
+    await t.wait(() => !t.frame().includes('/work/beta'));
+    await t.key(ENTER);
+    await t.wait(() => t.frame().includes('alpha open one') && t.frame().includes('alpha closed one'));
+    expect(t.frame().indexOf('alpha open one')).toBeLessThan(t.frame().indexOf('alpha closed one'));
+    expect(t.frame()).not.toContain('beta closed one');
+    // Esc goes back to the folders, then closes.
+    await t.key('\x1b');
+    await t.wait(() => t.frame().includes('/work/beta'));
     await t.stop();
   });
 });

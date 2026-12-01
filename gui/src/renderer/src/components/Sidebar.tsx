@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { sidebarTemplates, sidebarText, usesField } from '../lib/sidebarText';
 import { paneId, sessionFacts, setState, useApp } from '../store';
 
-// The panes, then the open sessions (⌘1-9 in that order). A session's row says
+// The panes, then the open sessions (⌘1-9 in that order): every session open
+// on this Mac and the configured computers, whichever surface opened it; one
+// not attached here yet attaches when selected. A session's row says
 // what config.json's sidebar templates make of it (by default its status icon,
 // how long since you last gave it input, and its first prompt), and pulses while it opens. A
 // session on another computer (config.json's computers) carries that
@@ -50,11 +52,12 @@ export function Sidebar({ onNew, onGuide }: { onNew: () => void; onGuide: () => 
         {conns.map((c, i) => {
           const text = sidebarText(templates, sessionFacts(c), Date.now());
           return (
-            <button key={c.id} className={`session-row${c.id === active ? ' active' : ''}${c.status === 'opening' ? ' opening' : ''}`} onClick={() => setState({ active: c.id })} title={[text.title, text.subtitle].filter(Boolean).join('\n')}>
+            <button key={c.id} className={`session-row${c.id === active ? ' active' : ''}${c.status === 'opening' ? ' opening' : ''}${c.status === 'unattached' ? ' unattached' : ''}`} onClick={() => setState({ active: c.id })} title={[text.title, text.subtitle].filter(Boolean).join('\n')}>
               <span className="body">
                 <div className="title">{text.title}</div>
                 {text.subtitle && <div className="sub">{text.subtitle}</div>}
               </span>
+              {c.listed?.agent === 'codex' && <span className="computer">codex</span>}
               {c.computer && <span className="computer">{c.computer}</span>}
               {panes.length + i < 9 && <span className="num">⌘{panes.length + i + 1}</span>}
             </button>
