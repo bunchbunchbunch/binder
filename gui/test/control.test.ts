@@ -14,7 +14,8 @@ describe('control requests', () => {
       args: ['-n', 'Pay rent'],
     });
     expect(parseControl(JSON.stringify({ t: 'open', cwd: '/p', sessionId: id, resume: true }))).toMatchObject({ resume: true });
-    expect(parseControl(JSON.stringify({ t: 'close', sessionId: id, show: 'Todos' }))).toEqual({ t: 'close', sessionId: id, show: 'Todos' });
+    expect(parseControl(JSON.stringify({ t: 'close', sessionId: id, show: 'Todos' }))).toEqual({ t: 'close', sessionId: id, show: 'Todos', force: false });
+    expect(parseControl(JSON.stringify({ t: 'close', sessionId: id, force: true }))).toMatchObject({ force: true });
   });
 
   it('says what is wrong with anything else', () => {

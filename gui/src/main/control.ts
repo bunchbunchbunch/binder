@@ -37,7 +37,7 @@ export function parseControl(line: string): ControlRequest | string {
   if (m?.t === 'close') {
     if (typeof m.sessionId !== 'string') return 'close needs sessionId';
     if (m.show !== undefined && typeof m.show !== 'string') return 'show must be a string';
-    return { t: 'close', sessionId: m.sessionId, show: m.show };
+    return { t: 'close', sessionId: m.sessionId, show: m.show, force: m.force === true };
   }
   return 'Unknown request; send open or close';
 }

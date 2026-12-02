@@ -374,7 +374,9 @@ printf '%s\n' '{"t":"close","sessionId":"<uuid>","show":"Todos"}' | nc -U "$BIND
   id. `draft` goes in the prompt, unsent, and `args` are flags for claude (binder's
   `-- <claude args>`), for a session this starts.
 - `close` closes the session, as `⌘W` does: on every surface, and its host ends. A session
-  whose turn is running is left alone (`{"ok": false, "error": ...}`). If the session was on
+  whose turn is running is left alone (`{"ok": false, "error": ...}`) unless the request has
+  `"force": true`, which stops the turn; a command the session itself runs needs that to close
+  the session it runs in. If the session was on
   screen, pane `show` takes its place. `closed` says whether the app had a row for it.
 - A bad request gets `{"ok":false,"error":"..."}`.
 

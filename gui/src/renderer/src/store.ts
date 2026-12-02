@@ -495,13 +495,13 @@ export function handleControl(req: ControlRequest): ControlReply {
   const c = state.conns.find((x) => x.sessionId === req.sessionId);
   if (!c) {
     // No row here (another computer's feed is late, or it is closed already): close it on this Mac all the same.
-    void window.binder.closeSession(req.sessionId, false).catch(() => {});
+    void window.binder.closeSession(req.sessionId, req.force === true).catch(() => {});
     return { ok: true, closed: false };
   }
-  // No one is here to ask: a running turn is left alone.
-  if (connBusy(c)) return { ok: false, error: 'A turn is running in that session' };
+  // No one is here to ask: a running turn is left alone, unless the caller says to stop it.
+  if (connBusy(c) && !req.force) return { ok: false, error: 'A turn is running in that session' };
   if (state.active === c.id && req.show !== undefined && state.panes.includes(req.show)) setState({ active: paneId(req.show) });
-  closeEverywhere(c, false);
+  closeEverywhere(c, req.force === true);
   return { ok: true, closed: true };
 }
 

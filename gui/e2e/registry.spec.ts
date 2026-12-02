@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { BINDERTUI, launch, newSession, SHOWCASE, shot, tuiFixture, type Launched } from './helpers';
 
@@ -65,6 +66,37 @@ test('a session opened outside the app shows in the sidebar, attaches when selec
   expect(out.sessions('--close', a)).toEqual({ message: 'Closed' });
   await expect(page.locator('.session-row')).toHaveCount(0, { timeout: 20000 });
   await expect(page.locator('.session')).toHaveCount(0);
+});
+
+/** One request on the app's control socket (BINDER_GUI_SOCKET); resolves with its reply. */
+function control(r: Launched, req: object): Promise<Record<string, unknown>> {
+  return new Promise((done, fail) => {
+    const s = connect(join(r.tmp, 'gui', 'control.sock'));
+    let out = '';
+    s.on('data', (d) => (out += d));
+    s.on('end', () => done(JSON.parse(out)));
+    s.on('error', fail);
+    s.write(JSON.stringify(req) + '\n');
+  });
+}
+
+test('the control socket leaves a running turn alone unless the close is forced', async () => {
+  // Slow enough that the turn is still running at both requests.
+  run = await launch(SHOWCASE, { BINDER_FAKE_DELAY_MS: '400' });
+  const { page, project } = run;
+  const out = outside(run, SHOWCASE);
+  await newSession(page, project);
+  await page.keyboard.type('Fix the table alignment');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.session-row.active .title')).toContainText('⏳');
+  const [{ id: sessionId }] = out.sessions('--open') as { id: string }[];
+
+  expect(await control(run, { t: 'close', sessionId })).toEqual({ ok: false, error: 'A turn is running in that session' });
+  await expect(page.locator('.session-row')).toHaveCount(1);
+  expect(await control(run, { t: 'close', sessionId, force: true })).toEqual({ ok: true, closed: true });
+  await expect(page.locator('.session-row')).toHaveCount(0);
+  await expect.poll(() => out.sessions('--open')).toEqual([]);
+  await expect.poll(() => hostPids(run!)).toEqual([]);
 });
 
 test('⌘W closes the session on every surface and ends its host; a running turn asks first', async () => {

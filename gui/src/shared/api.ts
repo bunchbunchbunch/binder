@@ -42,10 +42,11 @@ export type OpenRequest = {
 // open: show the session, opening it if the window does not have it; `draft`
 // goes in the prompt of a session the window opens.
 // close: let the session go from the window, as ⌘W does; if it was on screen,
-// show pane `show` instead.
+// show pane `show` instead. `force`: also while its turn runs, stopping the
+// turn (a session's own command closing the session it runs in).
 export type ControlRequest =
   | { t: 'open'; cwd: string; sessionId?: string; resume?: boolean; draft?: string; args?: string[] }
-  | { t: 'close'; sessionId: string; show?: string };
+  | { t: 'close'; sessionId: string; show?: string; force?: boolean };
 
 // `closed`: the window had the session open.
 export type ControlReply = { ok: true; closed?: boolean } | { ok: false; error: string };
