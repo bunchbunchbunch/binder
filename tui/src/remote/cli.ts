@@ -219,7 +219,7 @@ async function scheduleMain(argv: string[]): Promise<void> {
   throw new Error(`Unknown: binder schedule ${sub} (list, add, remove, pause, resume, run, history, tick)`);
 }
 
-/** `binder worktree <name>`: the worktree of that name for this folder's repo, made if needed, as JSON; null outside a git repo. */
+/** `binder worktree <name>`: the worktree of that name for this folder's repo, made if needed, as JSON; null outside a git repo or in one with no commit yet. */
 function worktreeMain(argv: string[]): void {
   if (argv.length !== 1 || argv[0].startsWith('-')) throw new Error('Usage: binder worktree <name>');
   const w = worktreeTarget(process.cwd(), argv[0]);

@@ -95,7 +95,7 @@ it. `name` names the session (a resumed one is renamed). With `create: true` a m
 any missing parents), as long as it would be inside an allowed root.
 With `worktree: NAME` a new session (not a resumed one) starts in the git worktree of that
 name for `cwd`'s repo, made if it is not there (`binder worktree`, `src/worktree.ts`), in
-the same subfolder; when `cwd` is not in a repo, or the worktree would be outside the
+the same subfolder; when `cwd` is not in a repo, its repo has no commit yet, or the worktree would be outside the
 roots, it starts in `cwd`. The session's `meta` names the folder it runs in.
 
 The gateway sends `{"t":"detached","reason":"..."}` when the attached host goes away, and

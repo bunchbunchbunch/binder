@@ -63,6 +63,10 @@ describe('worktrees', () => {
   it('finds or makes the worktree of a name, counted from the main checkout', () => {
     const dir = repo();
     expect(worktreeTarget(tmpdir(), 'todo-7-fix', {})).toBeNull();
+    // A repo with no commit yet has nothing to make a worktree of.
+    const empty = mkdtempSync(join(tmpdir(), 'binder-wt-empty-'));
+    git(empty, 'init', '-q');
+    expect(worktreeTarget(empty, 'todo-7-fix', {})).toBeNull();
     const w = worktreeTarget(join(dir, 'src'), 'todo-7-fix', {})!;
     expect(w).toEqual({ path: join(dir, '..', 'app-worktrees', 'todo-7-fix'), branch: 'binder/todo-7-fix', repo: dir, cwd: join(dir, '..', 'app-worktrees', 'todo-7-fix', 'src') });
     expect(existsSync(w.path)).toBe(false);

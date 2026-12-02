@@ -122,7 +122,7 @@ elsewhere). `/settings` shows and changes them, or edit the file:
   a branch not merged stays, though its worktree is removed; and while the session is still
   open (its binder is running), both stay.
   `binder worktree <name>` makes (or finds) the worktree of that name for the folder's repo
-  without starting a session and prints it as JSON, `null` outside a repo; a new branch records
+  without starting a session and prints it as JSON, `null` outside a repo or in one with no commit yet; a new branch records
   the branch it came from as `branch.<name>.binder-base`. The todo app uses it to give each
   todo its own worktree.
 - `workflowCard` asks about a workflow (the Workflow tool) with what its script says it is:

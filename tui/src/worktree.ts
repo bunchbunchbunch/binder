@@ -61,7 +61,7 @@ export function removeWorktree(w: Worktree): string {
 /**
  * Where the worktree `name` of the repo `cwd` is in belongs, and the folder to
  * work in there (the same place within it as `cwd`); null when `cwd` is not in
- * a git repo. Unlike createWorktree it is counted from the main checkout, also
+ * a git repo, or in one with no commit yet (nothing to make a worktree of). Unlike createWorktree it is counted from the main checkout, also
  * when `cwd` is in one of its worktrees, so one name is one place. Makes nothing.
  */
 export function worktreeTarget(cwd: string, name: string, config = binderConfig().worktrees ?? {}): (Worktree & { cwd: string }) | null {
@@ -69,6 +69,7 @@ export function worktreeTarget(cwd: string, name: string, config = binderConfig(
   let common: string;
   try {
     [top, common] = git(cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir').split('\n');
+    git(cwd, 'rev-parse', '--verify', '--quiet', 'HEAD');
   } catch {
     return null;
   }
