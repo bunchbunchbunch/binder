@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { binderConfig } from './config.js';
@@ -56,4 +56,50 @@ export function removeWorktree(w: Worktree): string {
     return `Removed the worktree; kept the branch ${w.branch}: it is not merged`;
   }
   return `Removed the worktree and the branch ${w.branch}`;
+}
+
+/**
+ * Where the worktree `name` of the repo `cwd` is in belongs, and the folder to
+ * work in there (the same place within it as `cwd`); null when `cwd` is not in
+ * a git repo. Unlike createWorktree it is counted from the main checkout, also
+ * when `cwd` is in one of its worktrees, so one name is one place. Makes nothing.
+ */
+export function worktreeTarget(cwd: string, name: string, config = binderConfig().worktrees ?? {}): (Worktree & { cwd: string }) | null {
+  let top: string;
+  let common: string;
+  try {
+    [top, common] = git(cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir').split('\n');
+  } catch {
+    return null;
+  }
+  const repo = basename(common) === '.git' ? dirname(common) : top;
+  const id = name.trim().replace(/[^\w.-]+/g, '-');
+  if (!id) return null;
+  const where = (config.location ?? DEFAULT_LOCATION).replace(/^~(?=$|\/)/, homedir()).replaceAll('{repo}', basename(repo));
+  const path = join(resolve(repo, where), id);
+  return { path, branch: `${config.branchPrefix ?? DEFAULT_PREFIX}${id}`, repo, cwd: join(path, relative(top, realpathSync(cwd))) };
+}
+
+/**
+ * Makes a worktreeTarget's worktree unless it is there already. Its branch is
+ * kept if it exists (a worktree that was removed); a new one starts at the main
+ * checkout's HEAD and records the branch that was on as `branch.<name>.binder-base`,
+ * for whoever merges it back.
+ */
+export function ensureWorktree(w: Worktree): void {
+  if (existsSync(w.path)) return;
+  mkdirSync(dirname(w.path), { recursive: true });
+  try {
+    // Forget a worktree whose folder was deleted by hand; its path is taken otherwise.
+    git(w.repo, 'worktree', 'prune');
+    if (git(w.repo, 'branch', '--list', w.branch)) {
+      git(w.repo, 'worktree', 'add', w.path, w.branch);
+      return;
+    }
+    git(w.repo, 'worktree', 'add', '-b', w.branch, w.path, 'HEAD');
+    const base = git(w.repo, 'branch', '--show-current');
+    if (base) git(w.repo, 'config', `branch.${w.branch}.binder-base`, base);
+  } catch (e) {
+    throw new Error(`git worktree add failed: ${String((e as { stderr?: unknown }).stderr ?? (e as Error).message).trim()}`);
+  }
 }

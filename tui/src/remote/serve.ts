@@ -17,6 +17,7 @@ import { findTranscript, folderOf, listTranscripts, summarize } from '../transcr
 import { knownConfigDirs, stateDir } from '../paths.js';
 import { logPath } from '../eventLog.js';
 import type { Agent } from '../session.js';
+import { ensureWorktree, worktreeTarget } from '../worktree.js';
 
 // `binder serve`: the gateway (docs/remote-protocol.md). Holds one WebSocket to
 // the relay, runs a Noise IK handshake per client, admits only enrolled
@@ -450,7 +451,7 @@ class Client {
 
   private async open(id: number | undefined, m: Msg, cfg: RemoteConfig): Promise<void> {
     if (typeof m.cwd !== 'string') throw new Error('cwd must be a string');
-    const dir = resolve(expandHome(m.cwd));
+    let dir = resolve(expandHome(m.cwd));
     if (m.create === true && !existsSync(dir)) {
       // Check where it would land first: a symlinked parent can lead outside the roots.
       if (!insideRoots(realTarget(dir), cfg.roots)) throw new Error(`${dir} is outside the allowed folders`);
@@ -459,6 +460,15 @@ class Client {
     }
     if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`Not a directory: ${dir}`);
     if (!insideRoots(dir, cfg.roots)) throw new Error(`${dir} is outside the allowed folders`);
+    // A new session in its own worktree of the folder's repo, when the folder is
+    // in one and the worktree would be inside the roots; otherwise in the folder.
+    const tree = typeof m.worktree === 'string' && m.resume !== true ? worktreeTarget(dir, m.worktree) : null;
+    if (tree && insideRoots(realTarget(tree.path), cfg.roots)) {
+      const made = !existsSync(tree.path);
+      ensureWorktree(tree);
+      if (made) this.gw.log(`${this.label} made the worktree ${tree.path}`);
+      dir = tree.cwd;
+    }
     const sessionId = m.sessionId === undefined ? randomUUID() : m.sessionId;
     if (typeof sessionId !== 'string' || !UUID.test(sessionId)) throw new Error('Bad session id');
     // Resuming replays that session's own transcript, which may be from a folder

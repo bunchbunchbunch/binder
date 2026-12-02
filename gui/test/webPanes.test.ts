@@ -168,5 +168,8 @@ describe('the bridge', () => {
     expect(paneOpen({ ...ok, draft: 'x'.repeat(25001) }, home)).toBe('draft must be a string of at most 25000 characters');
     expect(paneOpen({ ...ok, draft: 'x'.repeat(25000) }, home)).toMatchObject({ t: 'open' });
     expect(paneOpen({ ...ok, name: 'x'.repeat(501) }, home)).toBe('name must be a string of at most 500 characters');
+    expect(paneOpen({ ...ok, worktree: '--force' }, home)).toBe('worktree must be a name of at most 200 characters');
+    expect(paneOpen({ ...ok, worktree: 7 }, home)).toBe('worktree must be a name of at most 200 characters');
+    expect(paneOpen({ ...ok, worktree: 'todo-7-fix' }, home)).toMatchObject({ t: 'open' });
   });
 });

@@ -14,6 +14,7 @@ import { liveElsewhere, socketDir } from './sockets.js';
 import { expandHome, remoteCommand } from './config.js';
 import { closeAnywhere, folderRows, hostInfo, inFolder, listSessions, serve } from './serve.js';
 import { attachMain, startMain } from './start.js';
+import { ensureWorktree, worktreeTarget } from '../worktree.js';
 
 // Entry for the commands that need no terminal UI: `binder host`, `binder
 // start`, `binder attach`, `binder serve`, `binder sessions`, `binder remote ...`
@@ -218,6 +219,14 @@ async function scheduleMain(argv: string[]): Promise<void> {
   throw new Error(`Unknown: binder schedule ${sub} (list, add, remove, pause, resume, run, history, tick)`);
 }
 
+/** `binder worktree <name>`: the worktree of that name for this folder's repo, made if needed, as JSON; null outside a git repo. */
+function worktreeMain(argv: string[]): void {
+  if (argv.length !== 1 || argv[0].startsWith('-')) throw new Error('Usage: binder worktree <name>');
+  const w = worktreeTarget(process.cwd(), argv[0]);
+  if (w) ensureWorktree(w);
+  process.stdout.write(JSON.stringify(w) + '\n');
+}
+
 export async function remoteMain(argv: string[]): Promise<void> {
   const [cmd, ...rest] = argv;
   try {
@@ -228,6 +237,7 @@ export async function remoteMain(argv: string[]): Promise<void> {
     if (cmd === 'sessions') return await sessionsMain(rest);
     if (cmd === 'remote') return remoteCommand(rest);
     if (cmd === 'schedule') return await scheduleMain(rest);
+    if (cmd === 'worktree') return worktreeMain(rest);
   } catch (e) {
     process.stderr.write(`${(e as Error).message}\n`);
     process.exit(1);

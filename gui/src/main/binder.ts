@@ -269,6 +269,12 @@ export async function scheduleCommand(b: Binder, args: string[]): Promise<unknow
   return JSON.parse((await run(...binderArgs(b, 'schedule', ...args), { env, timeout: 60000 })) || 'null');
 }
 
+/** `binder worktree <name>` in `cwd`: the folder to work in inside that worktree of its repo (made if needed), or `cwd` when it is not in a git repo. */
+export async function worktreeCwd(b: Binder, cwd: string, name: string): Promise<string> {
+  const out = await run(...binderArgs(b, 'worktree', name), { env: b.env, cwd, timeout: 60000 });
+  return (JSON.parse(out || 'null') as { cwd?: string } | null)?.cwd ?? cwd;
+}
+
 export async function archiveSession(b: Binder, id: string, on: boolean): Promise<string> {
   const out = await run(...binderArgs(b, 'sessions', on ? '--archive' : '--unarchive', id), { env: b.env, timeout: 30000 });
   return (JSON.parse(out || '{}') as { message?: string }).message ?? (on ? 'Archived' : 'Unarchived');

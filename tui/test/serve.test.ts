@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realp
 import { join } from 'node:path';
 // @ts-expect-error plain JavaScript, no types
 import { startRelay } from '../relay/relay.mjs';
-import { Gateway } from '../src/remote/serve.js';
+import { Gateway, hostInfo } from '../src/remote/serve.js';
 import { remoteCommand } from '../src/remote/config.js';
 import { Handshake, Opener, generateKeyPair, seal, type KeyPair } from '../src/remote/noise.js';
 import { applyPatch, type WireState } from '../src/remote/wire.js';
@@ -212,6 +212,30 @@ describe('gateway end to end', () => {
     expect(await p.request('open', { cwd: fresh, sessionId, create: true })).toMatchObject({ ok: true, result: { sessionId } });
     expect(statSync(fresh).isDirectory()).toBe(true);
     expect(readFileSync(join(config, '..', 'remote.log'), 'utf8')).toContain(`created ${fresh}`);
+  }, 60000);
+
+  it("starts a new session in the named worktree of the folder's repo", async () => {
+    const root = realpathSync(mkdtempSync('/tmp/bs-wt-'));
+    const repo = join(root, 'app');
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', repo, ...args], { encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(repo, 'a.txt'), 'a\n');
+    git('add', '.');
+    git('commit', '-qm', 'init');
+    const { relay, config, phone: me, macPublic } = await setup({ root });
+    gateway(config).connect();
+    await connected(config);
+    const p = await phone(relay.port, me, macPublic);
+    const sessionId = '00000000-0000-4000-8000-0000000000e7';
+    cleanup.push(() => {
+      if (existsSync(lockPath(sessionId))) process.kill(Number(readFileSync(lockPath(sessionId), 'utf8')), 'SIGTERM');
+    });
+    expect(await p.request('open', { cwd: repo, sessionId, worktree: 'todo-7-fix' })).toMatchObject({ ok: true, result: { sessionId } });
+    const tree = join(root, 'app-worktrees', 'todo-7-fix');
+    expect(existsSync(join(tree, 'a.txt'))).toBe(true);
+    expect((await hostInfo(sessionId))?.cwd).toBe(tree);
+    expect(readFileSync(join(config, '..', 'remote.log'), 'utf8')).toContain(`made the worktree ${tree}`);
   }, 60000);
 
   it('will not start a session another program already runs', async () => {

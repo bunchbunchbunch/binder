@@ -42,6 +42,8 @@ Remote control (docs/remote-protocol.md):
                              the sessions whose prompts or replies hold <text>, with a snippet
   binder sessions --archive <id>, --unarchive <id>
                              move a session out of the lists, or back
+  binder worktree <name>     the git worktree of that name for this folder's repo, made if it
+                             is not there, as JSON ({path, branch, repo, cwd}); null outside a repo
   binder schedule [command]  scheduled tasks, as JSON: list (the default), add [--when <when>]
                              [--cwd <dir>] [--name <name>] [--mode <mode>] -- <prompt>,
                              remove|pause|resume|run <id>, history [id], tick (starts the due ones)

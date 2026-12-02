@@ -121,6 +121,10 @@ elsewhere). `/settings` shows and changes them, or edit the file:
   branch, and says what it kept: a worktree with changes not committed stays, with its branch;
   a branch not merged stays, though its worktree is removed; and while the session is still
   open (its binder is running), both stay.
+  `binder worktree <name>` makes (or finds) the worktree of that name for the folder's repo
+  without starting a session and prints it as JSON, `null` outside a repo; a new branch records
+  the branch it came from as `branch.<name>.binder-base`. The todo app uses it to give each
+  todo its own worktree.
 - `workflowCard` asks about a workflow (the Workflow tool) with what its script says it is:
   its name, description and phases, not the script. `Run once`, `Always allow workflows` (a
   rule Claude Code saves in this project's `.claude/settings.local.json`), or `Deny`. A

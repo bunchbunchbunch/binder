@@ -79,8 +79,11 @@ export interface BinderPane {
    * Open a session in the app, as the control socket's `open` does (switching to it if the
    * app has it open already). Fresh session: resume false/absent, a new uuid sessionId, the
    * draft left unsent in the prompt, and name -> args ["-n", name]. Resume: resume true.
+   * With `worktree`, a fresh session on this computer starts in the git worktree of that name
+   * for cwd's repo (`binder worktree`), made if it is not there; outside a repo, in cwd.
+   * Resolves to the folder the session runs in.
    */
-  open(req: { cwd: string; sessionId: string; resume?: boolean; draft?: string; name?: string }): Promise<void>;
+  open(req: { cwd: string; sessionId: string; resume?: boolean; draft?: string; name?: string; worktree?: string }): Promise<{ cwd: string }>;
   /**
    * Shell-style folder completion, like a terminal's tab: `~/` and relative paths are read
    * from home. One match completes with a trailing slash; several extend to their common

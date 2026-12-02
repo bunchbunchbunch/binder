@@ -49,7 +49,8 @@ function show(win: BrowserWindow, p: WebPane, on: boolean): void {
 
 /** Loads web pane `pane`'s page in a view over `win`, unless it has one; returns why the page did not load, or null. */
 // `defaultComputer`: config.json's, where a session the page opens starts (so its folder is checked there).
-export function startWebPane(win: BrowserWindow, pane: WebPaneConfig, open: (req: ControlRequest) => Promise<ControlReply>, defaultComputer: () => Promise<string | null>): string | null {
+// `worktree`: the folder to work in for the worktree of that name in a folder's repo (binder.ts worktreeCwd).
+export function startWebPane(win: BrowserWindow, pane: WebPaneConfig, open: (req: ControlRequest) => Promise<ControlReply>, defaultComputer: () => Promise<string | null>, worktree: (cwd: string, name: string) => Promise<string>): string | null {
   const had = panes.get(pane.name);
   if (had) return had.failed;
   const view = new WebContentsView({
@@ -122,10 +123,15 @@ export function startWebPane(win: BrowserWindow, pane: WebPaneConfig, open: (req
     });
   bridge('home', () => home);
   bridge('open', async (req) => {
-    const r = paneOpen(req, home, !(await defaultComputer()));
+    const computer = await defaultComputer();
+    const r = paneOpen(req, home, !computer);
     if (typeof r === 'string') throw new Error(r);
+    // A fresh session's own worktree; one that starts on another computer has none.
+    const name = (req as { worktree?: string }).worktree;
+    if (r.t === 'open' && name !== undefined && !r.resume && !computer) r.cwd = await worktree(r.cwd, name);
     const reply = await open(r);
     if (!reply.ok) throw new Error(reply.error);
+    return { cwd: r.t === 'open' ? r.cwd : '' };
   });
   bridge('completeFolder', (input) => completeFolder(input, home));
   bridge('missingFolder', (input) => missingFolder(input, home));

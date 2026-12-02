@@ -79,7 +79,7 @@ reply:
 |-----|--------|--------|
 | `list` | `view?`, `folder?` | `{sessions: Session[], roots: string[]}`: the most recent 150. With `view: "open"`, only the open ones; with `view: "folder"` and `folder: PATH`, the sessions grouped under that folder, open first; with `view: "folders"`, `{folders: [{folder, open, closed, lastUsedAt}], roots}` instead |
 | `close` | `sessionId`, `force?` | `{}`; closes that session on every surface (`session-registry.md`): its live host closes it and ends, otherwise it is only marked closed. A running turn refuses it unless `force` |
-| `open` | `cwd`, `sessionId?`, `resume?`, `name?`, `create?` | `{sessionId}`; starts the session if it is not live, then attaches |
+| `open` | `cwd`, `sessionId?`, `resume?`, `name?`, `create?`, `worktree?` | `{sessionId}`; starts the session if it is not live, then attaches |
 | `attach` | `sessionId` | `{sessionId}`; a `snapshot` follows |
 | `detach` | | `{}` |
 
@@ -93,6 +93,10 @@ inside an allowed root are listed, attachable or startable. For `open` without
 new session with that id (so a client can link it first); with `resume: true` it resumes
 it. `name` names the session (a resumed one is renamed). With `create: true` a missing `cwd` is made first (with
 any missing parents), as long as it would be inside an allowed root.
+With `worktree: NAME` a new session (not a resumed one) starts in the git worktree of that
+name for `cwd`'s repo, made if it is not there (`binder worktree`, `src/worktree.ts`), in
+the same subfolder; when `cwd` is not in a repo, or the worktree would be outside the
+roots, it starts in `cwd`. The session's `meta` names the folder it runs in.
 
 The gateway sends `{"t":"detached","reason":"..."}` when the attached host goes away, and
 `{"t":"closed","reason":"..."}` just before it ends the connection itself (remote control

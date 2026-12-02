@@ -12,6 +12,7 @@ const MAX_PATH = 4096;
 // A todo's title and notes.
 const MAX_DRAFT = 25000;
 const MAX_NAME = 500;
+const MAX_WORKTREE = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
@@ -84,7 +85,8 @@ export function makeFolder(path: unknown, home: string): void {
  * completion leaves a trailing slash) and must be a folder inside home; with
  * `checkFolder` false (new sessions start on another computer), that computer
  * checks the folder instead. A new session's name becomes claude's `-n`, the
- * only flag a page can set.
+ * only flag a page can set. `worktree` is checked here and used by the caller
+ * (webPanes.ts), which moves a fresh session's cwd into that worktree.
  */
 export function paneOpen(req: unknown, home: string, checkFolder = true): ControlRequest | string {
   const m = (req && typeof req === 'object' ? req : {}) as Record<string, unknown>;
@@ -96,5 +98,6 @@ export function paneOpen(req: unknown, home: string, checkFolder = true): Contro
   if (m.resume !== undefined && typeof m.resume !== 'boolean') return 'resume must be true or false';
   if (m.draft !== undefined && !text(m.draft, MAX_DRAFT)) return `draft must be a string of at most ${MAX_DRAFT} characters`;
   if (m.name !== undefined && !text(m.name, MAX_NAME)) return `name must be a string of at most ${MAX_NAME} characters`;
+  if (m.worktree !== undefined && (!text(m.worktree, MAX_WORKTREE) || !m.worktree.trim() || m.worktree.startsWith('-'))) return `worktree must be a name of at most ${MAX_WORKTREE} characters`;
   return parseControl(JSON.stringify({ t: 'open', cwd, sessionId: m.sessionId, resume: m.resume, draft: m.draft, args: m.name ? ['-n', m.name] : undefined }));
 }

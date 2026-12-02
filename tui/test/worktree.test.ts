@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorktree, removeWorktree } from '../src/worktree.js';
+import { createWorktree, ensureWorktree, removeWorktree, worktreeTarget } from '../src/worktree.js';
 import { archiveSession } from '../src/archive.js';
 import { upsertSession } from '../src/sessions.js';
 import { parseArgs } from '../src/args.js';
@@ -58,6 +58,33 @@ describe('worktrees', () => {
     git(ahead.path, 'add', '.');
     git(ahead.path, 'commit', '-qm', 'work');
     expect(removeWorktree(ahead)).toBe('Removed the worktree; kept the branch binder/ahead: it is not merged');
+  });
+
+  it('finds or makes the worktree of a name, counted from the main checkout', () => {
+    const dir = repo();
+    expect(worktreeTarget(tmpdir(), 'todo-7-fix', {})).toBeNull();
+    const w = worktreeTarget(join(dir, 'src'), 'todo-7-fix', {})!;
+    expect(w).toEqual({ path: join(dir, '..', 'app-worktrees', 'todo-7-fix'), branch: 'binder/todo-7-fix', repo: dir, cwd: join(dir, '..', 'app-worktrees', 'todo-7-fix', 'src') });
+    expect(existsSync(w.path)).toBe(false);
+    ensureWorktree(w);
+    expect(existsSync(join(w.cwd, 'a.ts'))).toBe(true);
+    expect(git(dir, 'config', 'branch.binder/todo-7-fix.binder-base')).toBe('main');
+    // Again, and from inside the worktree: the same place, nothing made twice.
+    writeFileSync(join(w.path, 'kept.txt'), 'work\n');
+    ensureWorktree(w);
+    expect(worktreeTarget(w.cwd, 'todo-7-fix', {})).toEqual(w);
+    expect(existsSync(join(w.path, 'kept.txt'))).toBe(true);
+
+    // Removed with its branch kept (work was committed): the branch comes back.
+    git(w.path, 'add', '.');
+    git(w.path, 'commit', '-qm', 'work');
+    git(dir, 'worktree', 'remove', w.path);
+    ensureWorktree(w);
+    expect(existsSync(join(w.path, 'kept.txt'))).toBe(true);
+    // Its folder deleted by hand: made again all the same.
+    rmSync(w.path, { recursive: true });
+    ensureWorktree(w);
+    expect(existsSync(join(w.path, 'kept.txt'))).toBe(true);
   });
 
   it("archiving a session removes the worktree binder made for it", () => {

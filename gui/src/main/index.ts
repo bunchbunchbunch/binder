@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isComputerName, type Computers, type ControlReply, type ControlRequest, type OpenRequest, type PaneInfo, type Rect, type SavedLayout, type SessionList, type SessionRef, type Settings, type SettingsPatch, type SidebarScriptInput } from '../shared/api';
 import type { HostMessage } from '../shared/wire';
-import { archiveSession, binder, closeSession, watchSessions, scheduleCommand, ensureHost, listSessions, searchSessions, readComputers, readDefaultComputer, readPanes, readSettings, repoInfo, runSidebarScript, stateDir, writeComputers, writeSettings, type PaneConfig, type WebPaneConfig } from './binder';
+import { archiveSession, binder, closeSession, worktreeCwd, watchSessions, scheduleCommand, ensureHost, listSessions, searchSessions, readComputers, readDefaultComputer, readPanes, readSettings, repoInfo, runSidebarScript, stateDir, writeComputers, writeSettings, type PaneConfig, type WebPaneConfig } from './binder';
 import { listenControl } from './control';
 import { subfolders } from './paneBridge';
 import { HostConnection, processStream, socketStream, type HostStream } from './hostConnection';
@@ -344,7 +344,7 @@ function registerIpc(): void {
   ipcMain.handle('webPaneStart', async (_e, name: string) => {
     const pane = readPanes(await loginEnv()).find((p): p is WebPaneConfig => p.name === name && 'url' in p);
     if (!pane) throw new Error(`config.json has no web pane named ${name}`);
-    return startWebPane(win!, pane, askWindow, async () => readDefaultComputer(await loginEnv()));
+    return startWebPane(win!, pane, askWindow, async () => readDefaultComputer(await loginEnv()), async (cwd, name) => worktreeCwd(await binder(), cwd, name));
   });
   ipcMain.on('webPaneLayout', (_e, name: string, box: Rect, show: boolean) => win && layoutWebPane(win, name, box, show));
   ipcMain.handle('webPaneLoad', (_e, name: string, url?: string) => loadWebPane(name, url));
