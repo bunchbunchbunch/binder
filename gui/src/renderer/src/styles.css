@@ -3040,6 +3040,7 @@ button.md-image {
 
 .sticky-column > .prompt {
   margin-bottom: 0;
+  user-select: text;
 }
 
 /* Clamped inside the bubble, so its padding never shows a fourth line. */

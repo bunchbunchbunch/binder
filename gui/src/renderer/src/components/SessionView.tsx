@@ -535,7 +535,14 @@ export function SessionView({ conn: c, visible, onScreen, side, appPanelOpen, on
         {s ? <TabBar tabs={s.tabs} active={tab?.id ?? null} onSelect={(id) => setActiveTab(c.id, id)} /> : <div className="no-tabs" />}
       </div>
       {pinned && (
-        <div className={`sticky-prompt${full ? ' full' : ''}`} onClick={() => setFull(!full)} title={full ? 'Show the first lines' : 'Show the whole prompt'}>
+        <div
+          className={`sticky-prompt${full ? ' full' : ''}`}
+          onClick={() => {
+            // A drag that selected the prompt's text is not a click.
+            if (window.getSelection()?.isCollapsed) setFull(!full);
+          }}
+          title={full ? 'Show the first lines' : 'Show the whole prompt'}
+        >
           <div className="sticky-column">
             <div className={`prompt${pinned.bash ? ' bash' : ''}`}>
               <div ref={pinnedText} className="clamp">

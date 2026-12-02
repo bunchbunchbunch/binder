@@ -65,6 +65,24 @@ test('holds the prompt under the tabs from the moment it is sent; Home or a clic
   await expect(header).not.toHaveClass(/full/);
 });
 
+test('lets you select the held prompt to copy it, without the drag counting as a click', async () => {
+  run = await start();
+  const { page } = run;
+  await page.keyboard.type(LONG);
+  await page.keyboard.press('Enter');
+  const header = page.locator('.sticky-prompt');
+  await expect(page.locator('.turn-note')).toContainText('48.2s', { timeout: 20000 });
+  const box = (await header.locator('.clamp').boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 8, { steps: 5 });
+  await page.mouse.up();
+  const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+  expect(selected.length).toBeGreaterThan(5);
+  expect(LONG).toContain(selected);
+  await expect(header).not.toHaveClass(/full/);
+});
+
 test('in a tab with a follow-up, keeps the latest prompt while you read the first turn (in dark mode)', async () => {
   run = await start();
   const { app, page } = run;
