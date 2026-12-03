@@ -147,6 +147,12 @@ export class Remote {
     }
   }
 
+  /** Makes the folder `path` (maybe ~/...) there, with any missing parents. */
+  async makeFolder(path: string): Promise<void> {
+    const { home } = await this.locate();
+    await this.exec(`mkdir -p ${shellQuote(path.replace(/^~(?=$|\/)/, home))}`);
+  }
+
   /** The folders in each of `dirs` there (but hidden ones); none for a folder it cannot read, or when the computer cannot say. */
   async subfolders(dirs: string[]): Promise<string[]> {
     const list = `for d in ${sh(dirs)}; do for f in "\${d%/}"/*/; do [ -d "$f" ] && printf '%s\\n' "\${f%/}"; done; done; exit 0`;

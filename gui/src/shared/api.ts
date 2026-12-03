@@ -186,6 +186,8 @@ export type BinderApi = {
   /** The first line config.json's sidebar.script prints for a session (run where the session runs); empty without one, or when it fails. */
   sidebarScript(input: SidebarScriptInput, computer?: string): Promise<string>;
   isDirectory(path: string, computer?: string): Promise<boolean>;
+  /** Makes the folder (maybe ~/...) and any missing parents, there. */
+  makeFolder(path: string, computer?: string): Promise<void>;
   /** The folders in each of `dirs` (but hidden ones), there; none for a folder it cannot read. */
   subfolders(dirs: string[], computer?: string): Promise<string[]>;
   /** A Finder dialog; `hidden` shows hidden folders (config dirs are). */

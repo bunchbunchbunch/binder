@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell, type WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isComputerName, type Computers, type ControlReply, type ControlRequest, type OpenRequest, type PaneInfo, type Rect, type SavedLayout, type SessionList, type SessionRef, type Settings, type SettingsPatch, type SidebarScriptInput } from '../shared/api';
@@ -251,6 +251,10 @@ function registerIpc(): void {
     if (computer) return (await remote(computer)).isDirectory(path);
     const p = resolve(path.replace(/^~(?=$|\/)/, homedir()));
     return existsSync(p) && statSync(p).isDirectory();
+  });
+  ipcMain.handle('makeFolder', async (_e, path: string, computer?: string) => {
+    if (computer) return (await remote(computer)).makeFolder(path);
+    mkdirSync(resolve(path.replace(/^~(?=$|\/)/, homedir())), { recursive: true });
   });
   ipcMain.handle('subfolders', async (_e, dirs: string[], computer?: string) => {
     if (computer) return (await remote(computer)).subfolders(dirs);

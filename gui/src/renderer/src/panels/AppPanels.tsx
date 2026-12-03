@@ -197,14 +197,17 @@ export function NewSessionPanel({ cwd, computer, close }: { cwd: string | null; 
   const defaultComputer = useApp((s) => s.defaultComputer);
   const [query, setQuery] = useState('');
   // A typed path, and the computers where it is a folder: config.json's defaultComputer first, so Enter starts there.
-  const [typed, setTyped] = useState<{ path: string; on: string[] } | null>(null);
+  // `missing`: the computers where it is not, which can make it.
+  const [typed, setTyped] = useState<{ path: string; on: string[]; missing: string[] } | null>(null);
+  // The folder to make once the user agrees, and what went wrong making it.
+  const [creating, setCreating] = useState<{ path: string; computer: string; error?: string } | null>(null);
   useEffect(() => {
     const q = query.trim();
     if (!/^[~/]/.test(q)) return setTyped(null);
     let live = true;
     const order = defaultComputer ? [defaultComputer, '', ...computers.filter((k) => k !== defaultComputer)] : ['', ...computers];
-    const checks = order.map((k) => window.binder.isDirectory(q, k || undefined).then((ok) => (ok ? [k] : []), (): string[] => []));
-    void Promise.all(checks).then((found) => live && setTyped({ path: q, on: found.flat() }));
+    const checks = order.map((k) => window.binder.isDirectory(q, k || undefined).catch(() => false));
+    void Promise.all(checks).then((found) => live && setTyped({ path: q, on: order.filter((_, i) => found[i]), missing: order.filter((_, i) => !found[i]) }));
     return () => {
       live = false;
     };
@@ -235,6 +238,8 @@ export function NewSessionPanel({ cwd, computer, close }: { cwd: string | null; 
   const items: PickerItem[] = [
     ...typedOn.map((k) => ({ key: JSON.stringify([k, typed!.path]), label: `Start in ${typed!.path}${on(k)}` })),
     ...matches.map((f) => ({ key: JSON.stringify([f.computer, f.dir]), label: baseName(f.dir), description: shortPath(f.dir) + on(f.computer) })),
+    // Last, so Enter on a path half typed picks a folder that is there.
+    ...(typed?.missing ?? []).map((k) => ({ key: JSON.stringify([k, typed!.path, 'create']), label: `Create ${typed!.path}${on(k)}`, description: 'Does not exist yet' })),
   ];
   // `worktree`: in a new git worktree of the folder's repo (⌥⏎).
   const start = (dir: string, k: string, worktree = false) => {
@@ -242,10 +247,33 @@ export function NewSessionPanel({ cwd, computer, close }: { cwd: string | null; 
     // Another computer's ~ is its own home: binder start there reads it so.
     openSession({ ...(k ? { cwd: dir, computer: k } : { cwd: dir.replace(/^~(?=$|\/)/, window.binder.home) }), ...(worktree && { worktree }) });
   };
-  const pick = (item: PickerItem) => {
-    const [k, dir] = JSON.parse(item.key) as [string, string];
-    start(dir, k);
+  const pick = (item: PickerItem, worktree = false) => {
+    const [k, dir, create] = JSON.parse(item.key) as [string, string, string?];
+    if (create) setCreating({ path: dir, computer: k });
+    else start(dir, k, worktree);
   };
+  if (creating) {
+    const { path, computer: k } = creating;
+    const create = () =>
+      window.binder.makeFolder(path, k || undefined).then(
+        () => start(path, k),
+        (e: unknown) => setCreating({ path, computer: k, error: errText(e) }),
+      );
+    return (
+      <Picker
+        key="create"
+        title={`Create ${path}${on(k)}?`}
+        subtitle={creating.error ?? 'There is no folder there yet'}
+        items={[
+          { key: 'create', label: 'Create the folder and start a session in it' },
+          { key: 'cancel', label: 'Cancel' },
+        ]}
+        onSelect={(i) => (i.key === 'create' ? void create() : setCreating(null))}
+        onCancel={() => setCreating(null)}
+        hint="↑↓ move · ⏎ select · esc back"
+      />
+    );
+  }
   return (
     <Picker
       title="New session"
@@ -261,10 +289,7 @@ export function NewSessionPanel({ cwd, computer, close }: { cwd: string | null; 
         </>
       }
       onKey={(e, item) => {
-        if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'Enter' && item) {
-          const [k, dir] = JSON.parse(item.key) as [string, string];
-          return start(dir, k, true), true;
-        }
+        if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'Enter' && item) return pick(item, true), true;
         if (!e.metaKey || e.ctrlKey || e.altKey || e.key !== 'o') return false;
         void window.binder.chooseFolder().then((dir) => dir && start(dir, ''));
         return true;

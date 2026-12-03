@@ -75,6 +75,14 @@ describe('another computer', () => {
     expect((await r.sessions()).home).toBe(homedir());
   });
 
+  it('makes a folder there, with its missing parents', async () => {
+    const dir = join(tmp, 'made', 'with space', 'deep');
+    await mini().makeFolder(dir);
+    expect(await mini().isDirectory(dir)).toBe(true);
+    writeFileSync(join(tmp, 'a-file'), '');
+    await expect(mini().makeFolder(join(tmp, 'a-file'))).rejects.toThrow();
+  });
+
   it('lists the folders in folders there, but hidden ones', async () => {
     const top = join(tmp, 'top');
     for (const d of ['b', 'a', '.hidden', 'with space']) mkdirSync(join(top, d), { recursive: true });

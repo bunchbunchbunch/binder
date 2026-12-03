@@ -2,7 +2,7 @@ import { test, expect, type ElectronApplication } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BINDERTUI, dragsAt, launch, newSession, shot, SHOWCASE, tuiFixture, type Launched } from './helpers';
 
@@ -1074,6 +1074,25 @@ test('a workflow asks with its card, and its run shows its phases and agents in 
   await expect(page.locator('.wf-phase-title')).toHaveText('Greet');
   await expect(page.locator('.wf-agent')).toContainText('Reply with the single word ok');
   await expect(page.locator('.wf-agent.start')).toHaveCount(1);
+});
+
+test('⌘N offers to create a typed folder that is not there, after asking', async () => {
+  run = await launch(tuiFixture('two-turns-stdin.jsonl'));
+  const { page, project } = run;
+  const dir = join(project, 'new', 'deep');
+  await page.keyboard.press('Meta+n');
+  await page.locator('.picker-search').fill(dir);
+  await page.locator('.picker-item', { hasText: `Create ${dir}` }).click();
+  // Nothing is made until the user agrees; Cancel goes back to the picker.
+  await expect(page.locator('.picker-item .label')).toHaveText(['Create the folder and start a session in it', 'Cancel']);
+  expect(existsSync(dir)).toBe(false);
+  await page.locator('.picker-item', { hasText: 'Cancel' }).click();
+  expect(existsSync(dir)).toBe(false);
+  await page.locator('.picker-item', { hasText: `Create ${dir}` }).click();
+  await page.keyboard.press('Enter');
+  await page.locator('.session:not([hidden]) .composer textarea').waitFor({ state: 'visible', timeout: 30000 });
+  expect(statSync(dir).isDirectory()).toBe(true);
+  await expect(page.locator('.statusbar .cwd')).toContainText('deep');
 });
 
 test('⌥⏎ in a folder outside a git repo says so', async () => {

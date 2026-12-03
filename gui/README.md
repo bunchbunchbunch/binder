@@ -258,7 +258,7 @@ Added for the sidebar:
 
 | Key | Action |
 |-----|--------|
-| `⌘N` or `⌘T` | new session: pick a recent folder, type a path, or `⌘O` to choose one in Finder. `⌥⏎` starts it in a new git worktree of the folder's repo (config.json `worktrees`, see the TUI's README); archiving the session in `⌘K` removes the worktree and its branch, but keeps a worktree with changes not committed (and its branch), a branch not merged, and both while the session is open |
+| `⌘N` or `⌘T` | new session: pick a recent folder, type a path, or `⌘O` to choose one in Finder. A typed path with no folder there offers to create it (and any missing parents), after asking. `⌥⏎` starts it in a new git worktree of the folder's repo (config.json `worktrees`, see the TUI's README); archiving the session in `⌘K` removes the worktree and its branch, but keeps a worktree with changes not committed (and its branch), a branch not merged, and both while the session is open |
 | `⌘K` | open a session: search every session (`Ctrl+A` all projects, `Ctrl+W` this repo's worktrees, `Ctrl+B` this branch). Three characters or more also search what was said in each, on every computer, and show the matching text. `⌃F` browses by folder: the folders sessions ran in (a git worktree counts under its main repo), then one folder's sessions, open ones first, where `⌃N` starts a new session in that folder. `⌃X` archives the highlighted session out of the list; `⌃D` shows the archived ones, where `⌃X` brings one back |
 | `⌘P` | find a file in the session folder by part of its name or path, and open it in the file pane (`/open`) |
 | `⌘\` | two sessions side by side, or one again (see Two at once) |
