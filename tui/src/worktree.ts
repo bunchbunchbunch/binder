@@ -1,14 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { binderConfig } from './config.js';
 
 // A session in a new git worktree (binder --worktree, ⌥⏎ in the Mac app's new
 // session panel): its own branch and folder, made from the repo the session
 // was started in, and removed when the session is archived if nothing in it
 // would be lost. config.json's `worktrees` says where (`location`, ~ and
-// {repo} filled in, relative to the repo) and what the branch starts with.
+// {repo} filled in, relative to the repo) and what the branch starts with. A
+// location inside the repo (".worktrees") is kept out of its status.
 
 export type Worktree = { path: string; branch: string; repo: string };
 
@@ -20,6 +21,25 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, 
 function stamp(now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+}
+
+/**
+ * Makes the folder a worktree at `path` goes in. One inside the repo is added
+ * to .git/info/exclude unless something ignores it already: left untracked, a
+ * `git add -A` in the repo would take each worktree for a submodule.
+ */
+function makeHome(repo: string, path: string): void {
+  const home = dirname(path);
+  mkdirSync(home, { recursive: true });
+  const rel = relative(repo, home);
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return;
+  try {
+    git(repo, 'check-ignore', '-q', `${rel}/`);
+  } catch {
+    const info = join(git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info');
+    mkdirSync(info, { recursive: true });
+    appendFileSync(join(info, 'exclude'), `/${rel}/\n`);
+  }
 }
 
 /** Makes a worktree from `cwd`'s repo on a new branch; returns it and the folder to work in (the same place within it as `cwd`). */
@@ -34,7 +54,7 @@ export function createWorktree(cwd: string, name?: string, config = binderConfig
   const branch = `${config.branchPrefix ?? DEFAULT_PREFIX}${id}`;
   const where = (config.location ?? DEFAULT_LOCATION).replace(/^~(?=$|\/)/, homedir()).replaceAll('{repo}', basename(repo));
   const path = join(resolve(repo, where), id);
-  mkdirSync(dirname(path), { recursive: true });
+  makeHome(repo, path);
   try {
     git(repo, 'worktree', 'add', '-b', branch, path, 'HEAD');
   } catch (e) {
@@ -89,7 +109,7 @@ export function worktreeTarget(cwd: string, name: string, config = binderConfig(
  */
 export function ensureWorktree(w: Worktree): void {
   if (existsSync(w.path)) return;
-  mkdirSync(dirname(w.path), { recursive: true });
+  makeHome(w.repo, w.path);
   try {
     // Forget a worktree whose folder was deleted by hand; its path is taken otherwise.
     git(w.repo, 'worktree', 'prune');

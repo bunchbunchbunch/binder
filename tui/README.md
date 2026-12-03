@@ -115,7 +115,9 @@ elsewhere). `/settings` shows and changes them, or edit the file:
   `false`, which asks a plain Allow / Deny.
 - `worktrees` is where `binder --worktree [name]` makes a session's own git worktree, and what
   its branch starts with: `{ "location": "../{repo}-worktrees", "branchPrefix": "binder/" }`
-  (the defaults; `location` is relative to the repo, `~` and `{repo}` filled in). The session
+  (the defaults; `location` is relative to the repo, `~` and `{repo}` filled in). A location
+  inside the repo, such as `".worktrees"`, is added to the repo's `.git/info/exclude` unless
+  something ignores it already, so the worktrees stay out of `git status`. The session
   starts in the same subfolder of the new worktree, on a branch named for it (the time, unless
   you name it). Archiving the session (`Ctrl+X` in `/resume`) removes the worktree and its
   branch, and says what it kept: a worktree with changes not committed stays, with its branch;

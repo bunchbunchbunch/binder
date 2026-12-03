@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorktree, ensureWorktree, removeWorktree, worktreeTarget } from '../src/worktree.js';
@@ -89,6 +89,28 @@ describe('worktrees', () => {
     rmSync(w.path, { recursive: true });
     ensureWorktree(w);
     expect(existsSync(join(w.path, 'kept.txt'))).toBe(true);
+  });
+
+  it('keeps a worktree folder inside the repo out of its status', () => {
+    const dir = repo();
+    const config = { location: '.worktrees' };
+    const w = worktreeTarget(join(dir, 'src'), 'todo-7-fix', config)!;
+    expect(w.path).toBe(join(dir, '.worktrees', 'todo-7-fix'));
+    expect(w.cwd).toBe(join(w.path, 'src'));
+    ensureWorktree(w);
+    expect(git(dir, 'status', '--porcelain')).toBe('');
+    // From inside it: the same place, counted from the main checkout.
+    expect(worktreeTarget(w.cwd, 'todo-7-fix', config)).toEqual(w);
+    // Said once, also by --worktree, and not at all when the repo ignores it itself.
+    createWorktree(dir, 'second', config);
+    expect(readFileSync(join(dir, '.git', 'info', 'exclude'), 'utf8').match(/^\/\.worktrees\/$/gm)).toHaveLength(1);
+    const own = repo();
+    writeFileSync(join(own, '.gitignore'), '.worktrees/\n');
+    createWorktree(own, 'third', config);
+    expect(existsSync(join(own, '.git', 'info', 'exclude')) ? readFileSync(join(own, '.git', 'info', 'exclude'), 'utf8') : '').not.toContain('.worktrees');
+    // Beside the repo there is nothing to keep out.
+    createWorktree(own, 'fourth', {});
+    expect(git(own, 'status', '--porcelain')).toBe('?? .gitignore');
   });
 
   it("archiving a session removes the worktree binder made for it", () => {
