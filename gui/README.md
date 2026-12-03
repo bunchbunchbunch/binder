@@ -19,7 +19,7 @@ nobody attached exits after 15 idle minutes).
   your login shell, so it works when started from the Dock. `BINDER_BIN` (the path to the TUI's
   `bin/binder.mjs`) overrides the lookup.
 - Your binder setup applies unchanged: `~/.config/binder/config.json` (`permissionMode`,
-  `configDirs` for a second account, `stickyPrompt`, `artifacts`, `fastMode`, `alwaysAllow`, `planApproval`, `restartOnUpdate`, `notifications`, `claudeLinks`, `showImages`, `editor`, `todoPanel`, `workflowCard`, `worktrees`, `diffBase`, `terminalCommand`, `prWatch`, `prAutoFix`, `findingsCard`, `fileEditing`, `splitView`, `sideChat`, `schedules`, `pluginReload`, `previewReload`, `previewCommand`, `simulatorFps`, and `agent`: `"codex"`
+  `configDirs` for a second account, `stickyPrompt`, `artifacts`, `fastMode`, `alwaysAllow`, `planApproval`, `restartOnUpdate`, `notifications`, `claudeLinks`, `showImages`, `answerColors`, `editor`, `todoPanel`, `workflowCard`, `worktrees`, `diffBase`, `terminalCommand`, `prWatch`, `prAutoFix`, `findingsCard`, `fileEditing`, `splitView`, `sideChat`, `schedules`, `pluginReload`, `previewReload`, `previewCommand`, `simulatorFps`, and `agent`: `"codex"`
   starts new sessions as Codex), and everything Claude Code and Codex read.
   Settings (`⌘,`) changes that file. The app also reads `appearance`, `sidebar` and `panes`
   there (see [Settings](#settings), [Sidebar text](#sidebar-text) and
@@ -181,6 +181,10 @@ the build stops and says so instead of producing an app macOS would treat as new
   absolute path, `~/...`, or relative to the session's folder) shows in the response. An image
   from the web waits behind a "load from <host>" button, so showing a response never fetches a
   URL by itself. A click enlarges an image. `"showImages": false` leaves captions.
+- **Answer colors:** responses color their structure: gold, blue and purple headings (as the
+  terminal app has them), gold lead phrases in lists, pink inline code, blue list markers and
+  table headings, and a quote that opens with `Note:`, `Tip:` or `Warning:` (or `[!NOTE]`) in
+  blue, green or orange. `"answerColors": false` leaves responses in the text color.
 - **claude.ai pages beside the session:** a claude.ai link (a doc, sheet or artifact) in a
   response, in `/artifacts`, or from `⌃]` opens in a pane to the right of the session instead of
   the browser. Its title bar has Open in browser and ×; `⌃\` closes the pane and opens its last

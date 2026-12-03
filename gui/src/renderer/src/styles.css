@@ -1181,6 +1181,56 @@ kbd {
   border-radius: 0;
 }
 
+/* Answer colors (config.json answerColors): color in the text itself, in the
+   TUI's order (gold, blue, purple headings). The layout does not change. */
+.md-color h1 {
+  color: var(--gold);
+}
+
+.md-color h2 {
+  color: var(--accent);
+  border-bottom-color: var(--accent-soft);
+}
+
+.md-color h3 {
+  color: var(--purple);
+}
+
+.md-color li.lead > strong:first-child,
+.md-color li.lead > p:first-child > strong:first-child {
+  color: var(--gold);
+}
+
+.md-color code {
+  color: var(--pink);
+}
+
+.md-color pre code {
+  color: inherit;
+}
+
+.md-color li::marker,
+.md-color th {
+  color: var(--accent);
+}
+
+.md-color blockquote.callout {
+  --callout: var(--accent);
+  border-left-color: var(--callout);
+}
+
+.md-color blockquote.callout.tip {
+  --callout: var(--green);
+}
+
+.md-color blockquote.callout.warn {
+  --callout: var(--orange);
+}
+
+.md-color blockquote.callout > p:first-child > strong:first-child {
+  color: var(--callout);
+}
+
 /* highlight.js tokens in the binder palette */
 .hljs-keyword,
 .hljs-selector-tag,

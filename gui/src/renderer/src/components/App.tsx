@@ -65,7 +65,7 @@ export function App() {
       if (getState().conns.some((c) => c.id === conn)) setState({ active: conn });
       else toast('That session is closed now (⌘K opens it again)');
     });
-    void window.binder.loadSettings().then((s) => setState({ stickyPrompt: s.stickyPrompt, statusText: s.statusText, sidebar: s.sidebar, restartOnUpdate: s.restartOnUpdate, notifications: s.notifications, showImages: s.showImages, todoPanel: s.todoPanel, findingsCard: s.findingsCard, fileEditing: s.fileEditing, splitView: s.splitView, sideChat: s.sideChat, schedules: s.schedules, previewReload: s.previewReload, simulatorFps: s.simulatorFps }));
+    void window.binder.loadSettings().then((s) => setState({ stickyPrompt: s.stickyPrompt, statusText: s.statusText, sidebar: s.sidebar, restartOnUpdate: s.restartOnUpdate, notifications: s.notifications, showImages: s.showImages, answerColors: s.answerColors, todoPanel: s.todoPanel, findingsCard: s.findingsCard, fileEditing: s.fileEditing, splitView: s.splitView, sideChat: s.sideChat, schedules: s.schedules, previewReload: s.previewReload, simulatorFps: s.simulatorFps }));
     if (windowSession) openSession({ sessionId: windowSession.sessionId, cwd: windowSession.cwd, computer: windowSession.computer, resume: !windowSession.fresh, title: windowSession.title });
     else void restoreLayout();
     const t = setInterval(() => void refreshSessions(), 30000);

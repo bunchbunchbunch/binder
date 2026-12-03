@@ -382,7 +382,7 @@ export function SettingsPanel({ close }: { close: () => void }) {
       const s = await window.binder.saveSettings(patch);
       setSettings(s);
       setError(null);
-      setState({ stickyPrompt: s.stickyPrompt, statusText: s.statusText, sidebar: s.sidebar, restartOnUpdate: s.restartOnUpdate, notifications: s.notifications, showImages: s.showImages, todoPanel: s.todoPanel, findingsCard: s.findingsCard, fileEditing: s.fileEditing, splitView: s.splitView, sideChat: s.sideChat, schedules: s.schedules, previewReload: s.previewReload, simulatorFps: s.simulatorFps });
+      setState({ stickyPrompt: s.stickyPrompt, statusText: s.statusText, sidebar: s.sidebar, restartOnUpdate: s.restartOnUpdate, notifications: s.notifications, showImages: s.showImages, answerColors: s.answerColors, todoPanel: s.todoPanel, findingsCard: s.findingsCard, fileEditing: s.fileEditing, splitView: s.splitView, sideChat: s.sideChat, schedules: s.schedules, previewReload: s.previewReload, simulatorFps: s.simulatorFps });
       toast(msg);
       return true;
     } catch (e) {
@@ -762,6 +762,7 @@ export function SettingsPanel({ close }: { close: () => void }) {
         { key: 'pinned', label: 'Todo and plan panel', description: settings.todoPanel ? 'On: the latest todos and plan stay above the prompt (⌃T opens them)' : 'Off: only in the transcript' },
         { key: 'editor', label: 'Editor', description: settings.editor === 'open' ? "open: the file's default app" : settings.editor },
         { key: 'images', label: 'Images', description: settings.showImages ? "On: a tool's images, ones you send, and markdown images on this Mac show in the transcript" : 'Off: a caption' },
+        { key: 'answerColors', label: 'Answer colors', description: settings.answerColors ? 'On: headings, lead phrases in lists, inline code and list markers are colored in responses' : 'Off: responses are plain text color' },
         { key: 'notify', label: 'Notifications', description: settings.notifications ? 'On: a turn that finishes, or a question, in a session you are not looking at' : 'Off' },
         { key: 'plan', label: 'Plan approval', description: settings.planApproval ? 'On: a plan shows in full with approve choices that set the mode' : 'Off: a plan asks allow or deny' },
         { key: 'findings', label: 'Findings card', description: settings.findingsCard ? 'On: a code review (/code-review) shows its findings as a card to fix from, and the diff pane marks them' : 'Off: a review is plain text' },
@@ -847,6 +848,10 @@ export function SettingsPanel({ close }: { close: () => void }) {
     if (item.key === 'images') {
       const on = !settings!.showImages;
       return void save({ showImages: on ? null : false }, `Images ${on ? 'on' : 'off'}`);
+    }
+    if (item.key === 'answerColors') {
+      const on = !settings!.answerColors;
+      return void save({ answerColors: on ? null : false }, `Answer colors ${on ? 'on' : 'off'}`);
     }
     if (item.key === 'notify') {
       const on = !settings!.notifications;

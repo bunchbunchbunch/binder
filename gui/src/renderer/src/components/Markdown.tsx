@@ -1,20 +1,13 @@
 import { memo, useMemo, useState } from 'react';
-import { openLink as openUrl } from '../store';
+import { openLink as openUrl, useApp } from '../store';
 import { MarkdownImage } from './Images';
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
+import { calloutKind, leadsBold, textOf, type HastNode } from '../lib/markdown';
 
 // Responses as a rendered page: real heading sizes, tables, highlighted
 // code with a copy button, task lists. Links open in the browser.
-
-type HastNode = { type: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: HastNode[] };
-
-function textOf(node: HastNode | undefined): string {
-  if (!node) return '';
-  if (node.type === 'text') return node.value ?? '';
-  return (node.children ?? []).map(textOf).join('');
-}
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -78,6 +71,14 @@ const components: Components = {
       </a>
     );
   },
+  li({ node, className, children }) {
+    const lead = leadsBold(node as HastNode | undefined);
+    return <li className={[className, lead && 'lead'].filter(Boolean).join(' ') || undefined}>{children}</li>;
+  },
+  blockquote({ node, children }) {
+    const kind = calloutKind(textOf(node as HastNode | undefined));
+    return <blockquote className={kind ? `callout ${kind}` : undefined}>{children}</blockquote>;
+  },
   table({ children }) {
     return (
       <div className="table-wrap">
@@ -112,8 +113,10 @@ const urls: UrlTransform = (url, key) => (key === 'src' && /^file:\/\//i.test(ur
 
 export const Markdown = memo(function Markdown({ text, cwd, local }: { text: string; cwd?: string; local?: boolean }) {
   const parts = useMemo(() => withImages(cwd, local), [cwd, local]);
+  // config.json answerColors false leaves responses in the text color.
+  const colors = useApp((s) => s.answerColors);
   return (
-    <div className="md">
+    <div className={colors ? 'md md-color' : 'md'}>
       <ReactMarkdown remarkPlugins={plugins} components={parts} urlTransform={urls}>
         {text}
       </ReactMarkdown>

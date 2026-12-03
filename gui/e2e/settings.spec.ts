@@ -149,3 +149,27 @@ test('opens in the appearance config.json names, and switches it at once', async
   expect(saved()).toEqual({ mine: true });
   expect(await source()).toBe('system');
 });
+
+test('a response colors its headings until Answer colors is turned off in Settings', async () => {
+  const config = join(mkdtempSync('/tmp/bgc-'), 'config.json');
+  writeFileSync(config, '{}');
+  run = await launch(SHOWCASE, { BINDER_CONFIG: config });
+  const { page, project } = run;
+  await newSession(page, project);
+  await page.keyboard.type('Fix the table alignment');
+  await page.keyboard.press('Enter');
+  const h1 = page.locator('.md h1');
+  await expect(h1).toHaveText('Table rendering', { timeout: 20000 });
+  const color = (el: Element) => getComputedStyle(el).color;
+  const plain = await h1.locator('xpath=..').evaluate(color);
+  expect(await h1.evaluate(color)).not.toBe(plain);
+  await page.screenshot({ path: shot('answer-colors') });
+
+  await page.keyboard.press('Meta+Comma');
+  const row = page.locator('.picker .picker-item', { has: page.locator('.label', { hasText: /^Answer colors$/ }) });
+  await row.click();
+  await expect(row.locator('.desc')).toHaveText('Off: responses are plain text color');
+  expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({ answerColors: false });
+  await expect(page.locator('.md-color')).toHaveCount(0);
+  expect(await h1.evaluate(color)).toBe(plain);
+});

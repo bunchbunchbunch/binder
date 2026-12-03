@@ -8,6 +8,7 @@ import { findModel, stepEffort, stepModel } from '../src/renderer/src/lib/models
 import { sessionChecklist } from '../src/renderer/src/lib/checklist';
 import { tabsFindings } from '../src/renderer/src/lib/findings';
 import { prBadge } from '../src/renderer/src/components/StatusBar';
+import { calloutKind, leadsBold, type HastNode } from '../src/renderer/src/lib/markdown';
 
 const text = (t: string, final = true): WireBlock => ({ kind: 'text', text: t, final });
 const tool = (name: string, result = true): WireBlock => ({ kind: 'tool_use', id: name, name, input: {}, final: true, children: [], ...(result && { result: { content: 'ok', isError: false } }) });
@@ -204,5 +205,29 @@ describe('the PR badge', () => {
     expect(prBadge(pr({ failing: ['lint', 'test'], passing: 1 }))).toEqual({ tone: 'failing', mark: '✗ 2' });
     expect(prBadge(pr({ pending: 1, passing: 1 }))).toEqual({ tone: 'pending', mark: '◐' });
     expect(prBadge(pr({ passing: 1 }, { state: 'MERGED' }))).toEqual({ tone: 'merged', mark: 'merged' });
+  });
+});
+
+describe('answer colors', () => {
+  const t = (value: string): HastNode => ({ type: 'text', value });
+  const el = (tagName: string, ...children: HastNode[]): HastNode => ({ type: 'element', tagName, children });
+
+  it('colors a quote by the note it opens with', () => {
+    expect(calloutKind('\nNote: only after a long sleep')).toBe('note');
+    expect(calloutKind('[!IMPORTANT]\nread this')).toBe('note');
+    expect(calloutKind('Tip: use ⌘K')).toBe('tip');
+    expect(calloutKind('[!WARNING] old builds ignore it')).toBe('warn');
+    expect(calloutKind('Caution: this deletes the folder')).toBe('warn');
+    expect(calloutKind('Note that nothing changed')).toBe(null);
+    expect(calloutKind('Summary: all good')).toBe(null);
+    expect(calloutKind('a plain quote')).toBe(null);
+  });
+
+  it('finds a lead phrase only where the item opens with bold', () => {
+    expect(leadsBold(el('li', el('strong', t('Fix the check.')), t(' Use the clock.')))).toBe(true);
+    expect(leadsBold(el('li', t('\n'), el('p', el('strong', t('Fix it.')), t(' Now.')), t('\n')))).toBe(true);
+    expect(leadsBold(el('li', t('Use the '), el('strong', t('wall')), t(' clock.')))).toBe(false);
+    expect(leadsBold(el('li', el('code', t('x')), el('strong', t('y'))))).toBe(false);
+    expect(leadsBold(el('li'))).toBe(false);
   });
 });

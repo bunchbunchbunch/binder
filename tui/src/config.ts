@@ -47,6 +47,8 @@ import { dirname, join } from 'node:path';
 //                   with {file} and {line} ("code -g {file}:{line}")
 //   showImages      draw images in the transcript (a tool's, ones you send; the Mac
 //                   app's markdown images too); on unless false, which shows a caption
+//   answerColors    the Mac app colors a response's headings, lead phrases in lists,
+//                   inline code and list markers; on unless false
 export type BinderConfig = {
   permissionMode?: string;
   configDirs?: Record<string, string>;
@@ -61,6 +63,7 @@ export type BinderConfig = {
   bell?: boolean;
   notifications?: boolean;
   showImages?: boolean;
+  answerColors?: boolean;
   editor?: string;
   todoPanel?: boolean;
   workflowCard?: boolean;

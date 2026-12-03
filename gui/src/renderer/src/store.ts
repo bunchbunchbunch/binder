@@ -79,6 +79,8 @@ export type AppState = {
   notifications: boolean;
   // config.json showImages: images drawn in the transcript (on unless false).
   showImages: boolean;
+  // config.json answerColors: headings, lead phrases, inline code and list markers colored in responses (on unless false).
+  answerColors: boolean;
   // config.json todoPanel: the latest todos and plan pinned above the prompt (on unless false).
   todoPanel: boolean;
   // config.json findingsCard: a code review's findings as a card to fix from (on unless false).
@@ -103,7 +105,7 @@ export type AppState = {
   toast: Toast | null;
 };
 
-let state: AppState = { conns: [], panes: [], webPanes: [], active: null, split: null, computers: [], defaultComputer: null, sessions: [], sessionsError: null, detail: false, stickyPrompt: true, statusText: null, sidebar: {}, restartOnUpdate: true, notifications: true, showImages: true, todoPanel: true, findingsCard: true, fileEditing: true, splitView: true, sideChat: true, schedules: true, previewReload: true, simulator: false, simulatorFps: 1, previews: {}, sidePane: null, toast: null };
+let state: AppState = { conns: [], panes: [], webPanes: [], active: null, split: null, computers: [], defaultComputer: null, sessions: [], sessionsError: null, detail: false, stickyPrompt: true, statusText: null, sidebar: {}, restartOnUpdate: true, notifications: true, showImages: true, answerColors: true, todoPanel: true, findingsCard: true, fileEditing: true, splitView: true, sideChat: true, schedules: true, previewReload: true, simulator: false, simulatorFps: 1, previews: {}, sidePane: null, toast: null };
 const listeners = new Set<() => void>();
 
 export const getState = () => state;
