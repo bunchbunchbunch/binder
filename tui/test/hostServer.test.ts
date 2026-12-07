@@ -101,7 +101,7 @@ describe('host server', () => {
     await b.request('send', { text: 'second prompt' });
     await until(() => a.state!.tabs[1]?.status === 'done' && b.state!.tabs[1]?.status === 'done' && a.state!.running === null && b.state!.running === null);
     await sleep(200); // the last patch
-    const truth = roundTrip(wireState({ state: host.state, cwd: host.cwd, effort: host.effort }));
+    const truth = roundTrip(wireState({ state: host.state, cwd: host.cwd, effort: host.effort, settledAt: host.settledAt }));
     expect(roundTrip(a.state)).toEqual(truth);
     expect(roundTrip(b.state)).toEqual(truth);
     expect(truth.tabs.map((t) => t.prompt)).toEqual(['first prompt', 'second prompt']);
@@ -429,13 +429,13 @@ describe('host server', () => {
     // What claude says, read from its stdout.
     expect((await v.request('send', { text: 'go' })).ok).toBe(true);
     await until(() => JSON.stringify(v.state!.tabs[0] ?? null).includes(said));
-    expect(JSON.stringify(roundTrip(wireState({ state: host.state, cwd: host.cwd, effort: host.effort })).tabs[0])).toContain(said);
+    expect(JSON.stringify(roundTrip(wireState({ state: host.state, cwd: host.cwd, effort: host.effort, settledAt: host.settledAt })).tabs[0])).toContain(said);
     // A viewer's prompt, read from the socket. (The fake claude's own stdin
     // reader may cut it, so this waits for the host, not for a reply.)
     const prompt = 'Line one\u2028Line two\u2029end';
     expect((await v.request('send', { text: prompt })).ok).toBe(true);
     await until(() => v.state!.tabs[1]?.prompt === prompt);
-    expect(roundTrip(wireState({ state: host.state, cwd: host.cwd, effort: host.effort })).tabs[1].prompt).toBe(prompt);
+    expect(roundTrip(wireState({ state: host.state, cwd: host.cwd, effort: host.effort, settledAt: host.settledAt })).tabs[1].prompt).toBe(prompt);
   });
 
   it('moves its socket and resends a snapshot after /clear', async () => {

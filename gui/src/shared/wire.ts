@@ -74,6 +74,8 @@ export type WireMeta = {
   runningSince?: number | null;
   // When the user last gave input (ms): a prompt, a `!command`, or an answer.
   inputAt?: number | null;
+  // When all its work last finished, background tasks too (ms); null while any goes on.
+  settledAt?: number | null;
   // The session's name (/rename), or null.
   title?: string | null;
   // Thinking tokens so far in the running turn (Claude Code's estimate), 0 when idle.

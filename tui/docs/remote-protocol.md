@@ -210,7 +210,8 @@ once a turn has reported it, or null), `costUsd` (what the session has cost, in 
 API list prices, summed across every child binder ran for it, or null),
 `running` (tab id or null), `runningSince` (when the running turn started, in ms since the
 epoch, or null), `inputAt` (when the user last gave input: a prompt, a `!command`, or an answer
-to a question or permission prompt, in ms since the epoch, or null), `activity` (Claude Code's latest status: `requesting` while an API request
+to a question or permission prompt, in ms since the epoch, or null), `settledAt` (when the session's work last all finished: no turn, queued prompt, `!command` or
+background task left, in ms since the epoch, or null while any goes on), `activity` (Claude Code's latest status: `requesting` while an API request
 waits for its response to start streaming, `compacting`, or empty), `thinkingTokens` (Claude
 Code's estimate of the running turn's thinking tokens so far, 0 when idle), `interrupting`, `canSteer`, `queue`
 (`[{tabId, prompt, followup, auto?}]`; `auto` marks binder's own follow-up about background

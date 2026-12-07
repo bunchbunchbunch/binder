@@ -20,7 +20,7 @@ export function Sidebar({ onNew, onGuide }: { onNew: () => void; onGuide: () => 
   const templates = sidebarTemplates(useApp((s) => s.sidebar));
   // {elapsed} counts up from your last input, {turn} while a turn runs.
   const uses = (field: string) => usesField(templates.title, field) || usesField(templates.subtitle, field);
-  const ticking = (uses('elapsed') || uses('turn')) && conns.some((c) => c.state?.running != null || c.state?.inputAt != null);
+  const ticking = (uses('elapsed') || uses('turn')) && conns.some((c) => c.state?.running != null || (c.state?.inputAt != null && c.state.settledAt == null));
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!ticking) return;

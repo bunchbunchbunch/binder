@@ -33,6 +33,7 @@ const facts = (extra: Partial<SessionFacts> = {}): SessionFacts => ({
   runningSince: null,
   lastTurnMs: 95000,
   inputAt: null,
+  settledAt: null,
   ...extra,
 });
 
@@ -134,6 +135,8 @@ describe('a session row', () => {
     expect(sessionFields(working, 7 * min)).toMatchObject({ elapsed: '7m', turn: '3m' });
     // Done after a 95s turn, and still counting since you last answered.
     expect(sessionFields(facts({ inputAt: 0 }), 50 * min)).toMatchObject({ elapsed: '50m', turn: '1m' });
+    // Everything finished at 12 minutes, background tasks too: the clock stopped there.
+    expect(sessionFields(facts({ inputAt: 0, settledAt: 12 * min }), 50 * min)).toMatchObject({ elapsed: '12m' });
     // A host that does not say: the turn's time, as before.
     expect(sessionFields(facts(), 50 * min)).toMatchObject({ elapsed: '1m', turn: '1m' });
   });

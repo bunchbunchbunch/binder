@@ -60,6 +60,8 @@ export type WireMeta = {
   runningSince: number | null;
   // When the user last gave input: a prompt, a `!command`, or an answer (ms since the epoch).
   inputAt: number | null;
+  // When the session's work last all finished, background tasks too (ms since the epoch); null while any goes on.
+  settledAt: number | null;
   activity: string;
   // Thinking tokens so far in the running turn (Claude Code's estimate), 0 when idle.
   thinkingTokens: number;
@@ -96,7 +98,7 @@ export type TabOp =
 export type Patch = { t: 'patch'; meta?: Partial<WireMeta>; tabs?: TabOp[] };
 
 /** What a diff compares: the reducer state plus the host's own facts. */
-export type Source = { state: State; cwd: string; effort?: string; runningSince?: number; outdated?: boolean };
+export type Source = { state: State; cwd: string; effort?: string; runningSince?: number; settledAt?: number; outdated?: boolean };
 
 // Long strings in a tool's input (file contents, big commands) are cut.
 function cutStrings(v: unknown, max: number): unknown {
@@ -167,6 +169,7 @@ const META: { [K in keyof WireMeta]: [(s: Source) => unknown, (s: Source) => Wir
   running: [(s) => s.state.running, (s) => s.state.running],
   runningSince: [(s) => s.runningSince, (s) => s.runningSince ?? null],
   inputAt: [(s) => s.state.inputAt, (s) => s.state.inputAt ?? null],
+  settledAt: [(s) => s.settledAt, (s) => s.settledAt ?? null],
   activity: [(s) => s.state.activity, (s) => s.state.activity],
   thinkingTokens: [(s) => s.state.thinkingTokens, (s) => s.state.thinkingTokens],
   interrupting: [(s) => s.state.interrupting, (s) => s.state.interrupting],

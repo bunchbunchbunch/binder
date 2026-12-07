@@ -99,6 +99,7 @@ describe('the last input', () => {
     const sent = Date.now();
     t.host.send('make a folder');
     const promptAt = t.host.state.inputAt!;
+    expect(t.host.settledAt).toBeUndefined();
     expect(promptAt).toBeGreaterThanOrEqual(sent);
     await until(() => t.host.state.question !== undefined);
     await sleep(20);
@@ -108,6 +109,7 @@ describe('the last input', () => {
     expect(answerAt).toBeGreaterThan(promptAt);
     await until(() => t.host.state.running === null);
     expect(t.host.state.inputAt).toBe(answerAt);
+    expect(t.host.settledAt).toBeGreaterThanOrEqual(answerAt);
     expect(replay(t.host.sessionId).inputAt).toBe(answerAt);
   });
 });

@@ -92,6 +92,9 @@ export type RewindMode = 'both' | 'conversation' | 'code';
  * is one viewer of it; remote viewers attach through hostServer.ts.
  * Commands throw an Error with a message meant for the user when they cannot run.
  */
+// Work goes on: a turn, a queued prompt, a `!command`, or a background task.
+const active = (s: State): boolean => s.running !== null || s.queue.length > 0 || s.backgroundTasks.length > 0 || s.tabs.some((t) => t.status === 'running');
+
 export class SessionHost extends EventEmitter<HostEvents> {
   private current: State;
   commands: SlashCommand[];
@@ -101,6 +104,9 @@ export class SessionHost extends EventEmitter<HostEvents> {
   // When the running turn started (ms), so a viewer that attaches mid-turn
   // shows how long it has really run.
   runningSince: number | undefined;
+  // When everything last finished (ms): no turn, queued prompt, `!command` or
+  // background task left. Unset while any of them goes on.
+  settledAt: number | undefined;
   private dir: string;
   private pending: PermissionRequest | null = null;
   // The open permission prompt's "always allow" choices, by label.
@@ -131,6 +137,7 @@ export class SessionHost extends EventEmitter<HostEvents> {
     super();
     this.setMaxListeners(50);
     this.current = initial;
+    if (!active(initial)) this.settledAt = initial.messageAt;
     this.dir = cwd;
     this.commands = mergeCommands([], this.unsupported);
     session.on('event', (e) => {
@@ -310,6 +317,9 @@ export class SessionHost extends EventEmitter<HostEvents> {
     this.current = next;
     // Before pump(): a queued prompt it sends starts a turn of its own.
     if (next.running !== prev.running) this.runningSince = next.running === null ? undefined : Date.now();
+    if (active(next)) this.settledAt = undefined;
+    else if (next.sessionId !== prev.sessionId) this.settledAt = next.messageAt;
+    else if (active(prev)) this.settledAt = Date.now();
     // A turn that ends may have pushed: look at the PR again, and send an auto-fix that waited.
     if (prev.running !== null && next.running === null) queueMicrotask(() => {
       // Not if a queued prompt has started the next turn already: then after that one.

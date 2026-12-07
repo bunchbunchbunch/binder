@@ -113,7 +113,7 @@ export class HostServer {
   }
 
   private source(): Source {
-    return { state: this.host.state, cwd: this.host.cwd, effort: this.host.effort, runningSince: this.host.runningSince, outdated: this.outdated };
+    return { state: this.host.state, cwd: this.host.cwd, effort: this.host.effort, runningSince: this.host.runningSince, settledAt: this.host.settledAt, outdated: this.outdated };
   }
 
   /** binder's code on disk changed since this host started: viewers may restart it when idle. */

@@ -523,7 +523,7 @@ export function sessionTitle(c: Conn): string {
 /** What the sidebar's templates read about an open session. */
 export function sessionFacts(c: Conn): SessionFacts {
   const problem = c.status === 'detached' || c.status === 'failed' || !!c.state?.childExit;
-  return { state: c.state, cwd: c.state?.cwd ?? c.cwd, title: sessionTitle(c), problem, running: c.status === 'unattached' && Boolean(c.listed?.running), unseen: c.unseen, runningSince: c.runningSince, lastTurnMs: c.lastTurnMs, inputAt: c.state?.inputAt ?? null, branch: c.branch, script: c.script };
+  return { state: c.state, cwd: c.state?.cwd ?? c.cwd, title: sessionTitle(c), problem, running: c.status === 'unattached' && Boolean(c.listed?.running), unseen: c.unseen, runningSince: c.runningSince, lastTurnMs: c.lastTurnMs, inputAt: c.state?.inputAt ?? null, settledAt: c.state?.settledAt ?? null, branch: c.branch, script: c.script };
 }
 
 // A session you look at is seen: on screen while the window has focus. Coming

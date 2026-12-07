@@ -35,6 +35,8 @@ export type SessionFacts = {
   lastTurnMs: number | null;
   // When you last gave it a prompt or an answer (an older host does not say).
   inputAt: number | null;
+  // When all its work last finished, background tasks too; null while any goes on.
+  settledAt: number | null;
   branch?: string;
   script?: string;
 };
@@ -62,7 +64,7 @@ export const FIELDS: { name: string; about: string }[] = [
   { name: 'model', about: 'The model, as Opus 5.5' },
   { name: 'modelLetter', about: 'Its first letter: O, S, H, F' },
   { name: 'effort', about: 'The effort level' },
-  { name: 'elapsed', about: 'Time since you last gave it a prompt or an answer' },
+  { name: 'elapsed', about: 'Time since your last prompt or answer, until all its work is done' },
   { name: 'turn', about: 'How long the turn has run, or the last one ran' },
   { name: 'activity', about: 'What the running turn does: Thinking, Running Bash' },
   { name: 'waiting', about: '"waiting for you" while a question is open' },
@@ -88,7 +90,7 @@ export function sessionFields(f: SessionFacts, now: number): Record<string, stri
   const running = s && s.running !== null ? s.tabs.find((t) => t.id === s.running) : undefined;
   const latest = running ?? s?.tabs.at(-1);
   const turnMs = running && f.runningSince !== null ? now - f.runningSince : f.lastTurnMs;
-  const elapsedMs = f.inputAt !== null ? now - f.inputAt : turnMs;
+  const elapsedMs = f.inputAt !== null ? Math.max(0, (f.settledAt ?? now) - f.inputAt) : turnMs;
   const model = modelDisplayName(s?.model);
   const count = (n: number | undefined) => (n ? String(n) : '');
   return {
