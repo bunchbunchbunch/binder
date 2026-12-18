@@ -11,6 +11,7 @@ import { Handshake, Opener, fingerprint, seal, type CipherState } from './noise.
 import { configPath, expandHome, loadConfig, logPathFor, type Device, type RemoteConfig } from './config.js';
 import { lockPath, socketPath, socketSessionIds } from './sockets.js';
 import { insideRoots } from './hostServer.js';
+import { folderIndex } from './folders.js';
 import { closeSession, readSessions } from '../sessions.js';
 import { hostRequest } from './hostClient.js';
 import { findTranscript, folderOf, listTranscripts, summarize } from '../transcripts.js';
@@ -377,6 +378,8 @@ class Client {
           }
           return this.reply(id, { sessions: (m.view === 'open' ? rows.filter((r) => r.open) : rows).slice(0, 150), roots: cfg.roots });
         }
+        case 'folder_index':
+          return this.reply(id, await folderIndex(cfg.roots));
         case 'close': {
           // Without a sessionId it is the attached host's own `close` request.
           if (m.sessionId === undefined) break;

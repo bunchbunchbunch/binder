@@ -14,8 +14,8 @@ export const FILE_MAX = 2 * 1024 * 1024;
 const INDEX_MAX = 20000;
 // Never listed: git's own folder and Finder's litter.
 const HIDDEN = new Set(['.git', '.DS_Store']);
-// Not walked for the index when git cannot list the files.
-const HEAVY = new Set(['node_modules', '.next', 'dist', 'build', 'out', '.venv', 'venv', '__pycache__', 'target', '.cache']);
+// Not walked for the index when git cannot list the files, nor for the gateway's folder index.
+export const HEAVY = new Set(['node_modules', '.next', 'dist', 'build', 'out', '.venv', 'venv', '__pycache__', 'target', '.cache']);
 // A save opens its file following no symlink: on macOS none on the way
 // (O_NOFOLLOW_ANY, which Node has no name for), elsewhere none at the end.
 const NOFOLLOW = process.platform === 'darwin' ? 0x20000000 : constants.O_NOFOLLOW;

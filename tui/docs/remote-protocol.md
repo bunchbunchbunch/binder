@@ -78,6 +78,7 @@ reply:
 | `t` | Fields | Result |
 |-----|--------|--------|
 | `list` | `view?`, `folder?` | `{sessions: Session[], roots: string[]}`: the most recent 150. With `view: "open"`, only the open ones; with `view: "folder"` and `folder: PATH`, the sessions grouped under that folder, open first; with `view: "folders"`, `{folders: [{folder, open, closed, lastUsedAt}], roots}` instead |
+| `folder_index` | | `{folders, cut}`: every folder inside the allowed roots (and the roots), as absolute paths, shallowest first, for finding one to start a session in; hidden folders, `node_modules`, build output and Xcode bundles are left out, and symlinks are not followed; at most 20,000 (`cut` says there were more) |
 | `close` | `sessionId`, `force?` | `{}`; closes that session on every surface (`session-registry.md`): its live host closes it and ends, otherwise it is only marked closed. A running turn refuses it unless `force` |
 | `open` | `cwd`, `sessionId?`, `resume?`, `name?`, `create?`, `worktree?` | `{sessionId}`; starts the session if it is not live, then attaches |
 | `attach` | `sessionId` | `{sessionId}`; a `snapshot` follows |

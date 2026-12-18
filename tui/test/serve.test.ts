@@ -6,6 +6,7 @@ import { join } from 'node:path';
 // @ts-expect-error plain JavaScript, no types
 import { startRelay } from '../relay/relay.mjs';
 import { Gateway, hostInfo } from '../src/remote/serve.js';
+import { folderIndex } from '../src/remote/folders.js';
 import { remoteCommand } from '../src/remote/config.js';
 import { Handshake, Opener, generateKeyPair, seal, type KeyPair } from '../src/remote/noise.js';
 import { applyPatch, type WireState } from '../src/remote/wire.js';
@@ -212,6 +213,20 @@ describe('gateway end to end', () => {
     expect(await p.request('open', { cwd: fresh, sessionId, create: true })).toMatchObject({ ok: true, result: { sessionId } });
     expect(statSync(fresh).isDirectory()).toBe(true);
     expect(readFileSync(join(config, '..', 'remote.log'), 'utf8')).toContain(`created ${fresh}`);
+  }, 60000);
+
+  it('lists the folders inside the roots, shallowest first, without attaching', async () => {
+    const root = realpathSync(mkdtempSync('/tmp/bs-root-'));
+    for (const d of ['app/src/deep', 'app/node_modules/x', 'app/.git', 'app/App.xcodeproj', 'web']) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, 'notes.md'), '');
+    symlinkSync(mkdtempSync('/tmp/bs-out-'), join(root, 'out-link'));
+    const { relay, config, phone: me, macPublic } = await setup({ root });
+    gateway(config).connect();
+    await connected(config);
+    const p = await phone(relay.port, me, macPublic);
+    const folders = ['', 'app', 'web', 'app/src', 'app/src/deep'].map((d) => join(root, d));
+    expect(await p.request('folder_index')).toMatchObject({ ok: true, result: { folders, cut: false } });
+    expect(await folderIndex([root], 2)).toEqual({ folders: folders.slice(0, 2), cut: true });
   }, 60000);
 
   it("starts a new session in the named worktree of the folder's repo", async () => {
